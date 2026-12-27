@@ -10,7 +10,7 @@ Wish Prompt turns your rough ideas into clear, ready-to-use prompts for AI codin
 
 It is a Windows desktop app. You type or dictate what you want in your own words, answer a few questions, and copy a prompt that is ready to paste into your coding agent.
 
-> **Status:** under active development. There is no installer to download yet, so for now you build it from source. It works with Claude and ChatGPT, and you choose which one in the app.
+**[Download for Windows](https://github.com/yuuseixd/Wish-Prompt/releases/latest)**. It works with Claude and ChatGPT, and you choose which one in the app.
 
 ## See it in action
 
@@ -42,11 +42,25 @@ The interface is in English.
 - One of these, or both:
   - [Claude Code](https://code.claude.com/docs/en/setup) for Windows, with a Claude subscription or an Anthropic Console account
   - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it
-- [Node.js](https://nodejs.org) 24 and [Git](https://git-scm.com), to build from source
+
+## Install
+
+1. Open the [latest release](https://github.com/yuuseixd/Wish-Prompt/releases/latest) and download `Wish-Prompt-Setup-<version>.exe`.
+2. Run it. It installs for your user only and doesn't ask for administrator rights.
+
+**Windows will probably warn you.** The installer isn't digitally signed yet, so Windows may say "Windows protected your PC". If you downloaded it from this repository, choose **More info**, then **Run anyway**. To check the file first, compare its SHA-256 with the one in the release notes:
+
+```powershell
+Get-FileHash .\Wish-Prompt-Setup-<version>.exe
+```
+
+If you'd rather not run an unsigned file, build it from source.
+
+The app doesn't look for updates on the internet yet. To update, download the new installer and run it. Your projects and history are kept.
 
 ## Run it from source
 
-From the project folder:
+You need [Node.js](https://nodejs.org) 24 and [Git](https://git-scm.com). From the project folder:
 
 ```bash
 npm install
@@ -59,7 +73,7 @@ To build the installer, which ends up in `dist/`:
 npm run instalador
 ```
 
-### Voice input (optional)
+## Voice input (optional)
 
 Dictation shows the words as you speak and follows the AI you chose. With Claude, the audio goes to Anthropic through your Claude account. With ChatGPT, it goes to OpenAI through your ChatGPT account. The microphone stays off until you agree, and you can turn dictation off at any time, at the end of the **Speak language** list next to the microphone button.
 
