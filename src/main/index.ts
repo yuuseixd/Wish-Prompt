@@ -11,7 +11,7 @@ import { localizarCodex, verificarCodex } from './codex';
 import { lerConfig } from './config';
 import { gravarAtomico } from './arquivo';
 import { adotarPastaNova, carregarContexto, compartilhar, conferirAnalise, ignorarNoGit, jaCompartilhado, resolverConflito, salvarEdicao } from './contexto';
-import { lerDicionario, salvarDicionario } from './dicionario';
+import { dicionario } from './dicionario';
 import { Ditado } from './ditado';
 import { DitadoChatgpt } from './ditadoChatgpt';
 import { Falha, paraErroApp } from './erros';
@@ -26,9 +26,6 @@ import { Tradutor } from './tradutor';
 const emUserData = (nome: string) => path.join(app.getPath('userData'), nome);
 const rascunhos = new Rascunhos(emUserData('pedidos'));
 const projetos = new Projetos(app.getPath('userData'));
-/** Um dicionário por língua, cada um com as correções de quem usa. */
-const arquivoDicionario = () => emUserData(lingua() === 'en' ? 'dicionario.en.md' : 'dicionario.md');
-const dicionario = () => lerDicionario(arquivoDicionario(), lingua());
 /** O teste de tela troca o Claude Code por um simulador. O app instalado ignora a variável. */
 function localizar(): Executavel {
   const simulador = process.env.WISH_PROMPT_SIMULADOR;
@@ -50,7 +47,7 @@ function localizarChatgpt(): Executavel {
 const iaEscolhida = () => preferencias().ia ?? IA_PADRAO;
 const localizarIa = () => (iaEscolhida() === 'chatgpt' ? localizarChatgpt() : localizar());
 
-const tradutor = new Tradutor(localizarIa, () => lerConfig(emUserData('config.json')), rascunhos, () => dicionario().texto, () => preferencias().idioma ?? IDIOMA_PADRAO);
+const tradutor = new Tradutor(localizarIa, () => lerConfig(emUserData('config.json')), rascunhos, () => dicionario(lingua()), () => preferencias().idioma ?? IDIOMA_PADRAO);
 let janela: BrowserWindow | null = null;
 const avisarDitado = (evento: EventoDitado) => janela?.webContents.send('ditado', evento);
 const ditadoClaude = new Ditado(() => {
@@ -356,11 +353,6 @@ const tratadores: Tratadores = {
     const pasta = lugar(caminho);
     rascunhos.excluir(pasta, texto(id));
     return rascunhos.historico(pasta);
-  },
-  lerDicionario: () => dicionario(),
-  salvarDicionario(novo) {
-    salvarDicionario(arquivoDicionario(), texto(novo));
-    return null;
   },
   cancelar() {
     tradutor.cancelar();

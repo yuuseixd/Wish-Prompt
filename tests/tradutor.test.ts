@@ -22,8 +22,7 @@ function preparar() {
   const rascunhos = new Rascunhos(dir);
   rascunhos.escreverPedido(pasta, pedido);
   const idioma: { atual: Idioma } = { atual: 'pt-BR' };
-  const dicionario = { texto: '# Dicionário\nCausa raiz' };
-  return { pasta, dir, contexto, rascunhos, t: new Tradutor(() => falso, () => PADRAO, rascunhos, () => dicionario.texto, () => idioma.atual), dicionario, idioma };
+  return { pasta, dir, contexto, rascunhos, t: new Tradutor(() => falso, () => PADRAO, rascunhos, () => '# Dicionário\nCausa raiz', () => idioma.atual), idioma };
 }
 function responderCom(saida: unknown) {
   vi.stubEnv('FALSO_CENARIO', 'ok');
@@ -262,14 +261,6 @@ describe('fluxo', () => {
     rascunhos.escreverPedido(semContexto, 'oi');
     expect((await erroDe(() => t.interpretar(semContexto))).tipo).toBe('contexto');
     expect((await erroDe(() => t.analisar(os.homedir(), false))).tipo).toBe('pasta');
-  });
-
-  it('usa o dicionário editado já na tradução seguinte', async () => {
-    const { pasta, t, dicionario } = preparar();
-    responderCom(interpretacao);
-    dicionario.texto = '# Dicionário próprio';
-    await t.interpretar(pasta);
-    expect(chamada(pasta).textoInstrucoes).toContain('# Dicionário próprio');
   });
 
   it('analisa com esforço alto', async () => {

@@ -55,7 +55,6 @@ export const EN = {
   'O CONTEXTO.md foi alterado fora do app. Copie seu texto, feche e abra o contexto de novo.': 'CONTEXTO.md was changed outside the app. Copy your text, close the context and open it again.',
   'Este projeto ainda não tem contexto. Analise primeiro.': 'This project has no context yet. Analyze it first.',
   '{arquivo} é um atalho para outro arquivo. Acrescente a linha {linha} à mão.': '{arquivo} is a link to another file. Add the line {linha} by hand.',
-  'O dicionário não pode ficar vazio. Use "Restaurar o original" se quiser recomeçar.': 'The dictionary can\'t be empty. Use "Restore the original" to start over.',
 
   // Ditado
   'Não ouvi nenhuma fala.': 'No speech was detected.',
@@ -239,7 +238,6 @@ export const EN = {
   'Tirar {nome} da lista': 'Remove {nome} from the list',
   'Tirar da lista. Nada é apagado.': 'Remove from the list. Nothing is deleted.',
   'Novo projeto': 'New project',
-  'Dicionário': 'Dictionary',
   'Entrar na conta': 'Sign in',
   'Conta do {ia}': '{ia} account',
   'Projetos': 'Projects',
@@ -374,8 +372,6 @@ export const EN = {
   'Corrija o que estiver errado. O seu texto prevalece nas traduções e fica em .wish-prompt/CONTEXTO.md.': 'Correct anything that\'s wrong. Your text takes priority in every prompt and is saved in .wish-prompt/CONTEXTO.md.',
   'Contexto do projeto': 'Project context',
   'Compartilhar com outros agentes': 'Share with other agents',
-  'São os termos que o app usa para escrever os prompts. As mudanças valem para todos os projetos, a partir da próxima tradução.': 'These are the terms the app uses to write prompts. Changes apply to every project, starting with the next prompt.',
-  'Restaurar o original': 'Restore the original',
   'Compartilhar o contexto com outros agentes?': 'Share the context with other agents?',
   'Não compartilhar': 'Don\'t share',
   'Acrescentar a linha': 'Add the line',
@@ -479,7 +475,6 @@ export const EN = {
   'Ver contexto': 'View context',
   'Falta uma última resposta.': 'One last answer needed.',
   'Prompt gerado.': 'Prompt generated.',
-  'Dicionário salvo. Vale a partir da próxima tradução.': 'Dictionary saved. It applies from the next prompt on.',
   'Linha acrescentada ao CLAUDE.md.': 'Line added to CLAUDE.md.',
   'Correções salvas. As próximas traduções já usam o seu texto.': 'Corrections saved. The next prompts will use your text.',
   '.wish-prompt/ incluída no .gitignore.': '.wish-prompt/ added to .gitignore.',

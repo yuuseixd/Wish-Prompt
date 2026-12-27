@@ -147,15 +147,14 @@ async function rodar() {
   for (const fim = Date.now() + 5000; !fs.existsSync(aberto) && Date.now() < fim; ) await new Promise((r) => setTimeout(r, 50));
   assert.equal(fs.readFileSync(aberto, 'utf8'), 'https://buymeacoffee.com/yuuseixd');
   confere('doação: o botão abre só o endereço fixo');
-  for (const [botao, texto, nome] of [['View context', 'What the app knows', 'contexto'], ['History', 'On screen now.', 'historico'], ['Dictionary', 'These are the terms', 'dicionario'], ['Claude account', 'Signed in with', 'conta']]) {
+  for (const [botao, texto, nome] of [['View context', 'What the app knows', 'contexto'], ['History', 'On screen now.', 'historico'], ['Claude account', 'Signed in with', 'conta']]) {
     await a.clicar(botao);
     await a.contem(texto);
     await conferir(nome);
-    if (nome === 'dicionario') assert.ok((await a.js(() => document.querySelector('[role=dialog] textarea').value)).includes('| Root cause |'));
     await a.clicar('Close');
     await a.ate(() => !document.querySelector('[role=dialog]'));
   }
-  assert.ok(fs.existsSync(path.join(base, 'dados', 'dicionario.en.md')) && !fs.existsSync(path.join(base, 'dados', 'dicionario.md')));
+  assert.ok(!(await a.js(() => document.querySelector('nav').innerText)).includes('Dictionary'));
   fs.mkdirSync(path.join(pasta, 'server'));
   await a.js(() => window.dispatchEvent(new Event('focus')));
   await a.contem('The project structure has changed. We recommend a new analysis.');
@@ -167,7 +166,7 @@ async function rodar() {
   await a.clicar('Generate again');
   await a.contem('Usage limit reached');
   await conferir('erro');
-  confere('janelas, projeto alterado e erro em inglês, com dicionário próprio');
+  confere('janelas, projeto alterado e erro em inglês');
 
   await a.clicar('New');
   await a.contem('Your previous request is in the history.');

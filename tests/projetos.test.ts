@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compartilhar, jaCompartilhado } from '../src/main/contexto';
-import { jaEntregue, lerDicionario, salvarDicionario } from '../src/main/dicionario';
+import { dicionario } from '../src/main/dicionario';
 import { Projetos } from '../src/main/projetos';
-import { erroDe, pastaTemporaria } from './apoio';
+import { pastaTemporaria } from './apoio';
 
 const escrever = (pasta: string, nome: string, texto: string) => {
   fs.mkdirSync(path.dirname(path.join(pasta, nome)), { recursive: true });
@@ -49,47 +49,13 @@ describe('projetos recentes', () => {
 });
 
 describe('dicionário', () => {
-  it('copia o original na primeira vez, guarda a edição e permite restaurar', () => {
-    const arquivo = path.join(pastaTemporaria(), 'dicionario.md');
-    const { texto, original } = lerDicionario(arquivo, 'pt-BR');
-    expect(texto).toBe(original);
-    expect(original).toContain('Causa raiz');
-    salvarDicionario(arquivo, '# Meu dicionário');
-    expect(lerDicionario(arquivo, 'pt-BR')).toEqual({ texto: '# Meu dicionário', original });
-    salvarDicionario(arquivo, original);
-    expect(lerDicionario(arquivo, 'pt-BR').texto).toBe(original);
-    expect(lerDicionario(path.join(pastaTemporaria(), 'dicionario.en.md'), 'en').original).toContain('| Root cause |');
-  });
-
-  it('quem nunca editou recebe o dicionário novo, e quem editou fica com o seu', () => {
-    const arquivo = path.join(pastaTemporaria(), 'dicionario.md');
-    const anterior = fs.readFileSync(path.join(import.meta.dirname, 'dicionario-anterior.md'), 'utf8').replaceAll('\r\n', '\n');
-    for (const versao of [anterior, `\uFEFF${anterior.replaceAll('\n', '\r\n')}`]) {
-      fs.writeFileSync(arquivo, versao);
-      const { texto, original } = lerDicionario(arquivo, 'pt-BR');
-      expect(texto).toBe(original);
-      expect(texto).toContain('| Fonte primária |');
-      expect(fs.readFileSync(arquivo, 'utf8')).toBe(original);
-    }
-    const editado = `${anterior}\n| Meu termo | x | y |\n`;
-    fs.writeFileSync(arquivo, editado);
-    expect(lerDicionario(arquivo, 'pt-BR').texto).toBe(editado);
-    expect(fs.readFileSync(arquivo, 'utf8')).toBe(editado);
-  });
-
-  it('os dois dicionários estão na lista de entregues e têm os mesmos termos', () => {
-    const [pt, en] = (['pt-BR', 'en'] as const).map((l) => lerDicionario(path.join(pastaTemporaria(), 'd.md'), l).original);
-    // Falhou aqui? O dicionário mudou: acrescente o código dele em ENTREGUES, sem tirar os antigos.
-    expect([jaEntregue(pt!), jaEntregue(en!)]).toEqual([true, true]);
+  it('os dois dicionários têm os mesmos termos', () => {
+    const [pt, en] = [dicionario('pt-BR'), dicionario('en')];
+    expect(pt).toContain('| Causa raiz |');
+    expect(en).toContain('| Root cause |');
     const temas = (texto: string) => texto.split('\n## ').slice(1).map((t) => t.split('\n').filter((l) => l.startsWith('| ')).map((l) => l.split(' | ').length));
-    expect(temas(en!)).toEqual(temas(pt!));
-    const nomes = [...pt!.matchAll(/^\| (.+?) \|/gm)].map((m) => m[1]!).filter((n) => !['Termo', '---', 'Evite'].includes(n));
+    expect(temas(en)).toEqual(temas(pt));
+    const nomes = [...pt.matchAll(/^\| (.+?) \|/gm)].map((m) => m[1]!).filter((n) => !['Termo', '---', 'Evite'].includes(n));
     expect(new Set(nomes).size).toBe(nomes.length);
-  });
-
-  it('recusa dicionário vazio', async () => {
-    const arquivo = path.join(pastaTemporaria(), 'dicionario.md');
-    await erroDe(() => salvarDicionario(arquivo, ' \n'));
-    expect(fs.existsSync(arquivo)).toBe(false);
   });
 });

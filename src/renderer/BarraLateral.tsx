@@ -88,7 +88,6 @@ export function BarraLateral({ t }: { t: AppUI }) {
       </Box>
       <Box sx={{ flex: 'none', px: 1.75, py: 1.5, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <Button variant="text" sx={acao} disabled={!!t.tarefa} onClick={t.trocarProjeto}>{tr('Novo projeto')}</Button>
-        <Button variant="text" sx={acao} onClick={() => void t.abrirDicionario()}>{tr('Dicionário')}</Button>
         <Seletores t={t} />
         <BotaoTema variant="text" sx={acao} />
         <Button variant="text" startIcon={<Xicara />} title={tr('Abre a página de doação no navegador')} sx={acao} onClick={() => void t.apoiar()}>{tr('Pague um café')}</Button>

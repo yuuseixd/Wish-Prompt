@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { tr } from '../shared/lingua';
 import { extraPendente, itensDe, situacao } from '../shared/confirmacao';
 import { descreverConta, ESCOLHAS, IA_PADRAO, IDIOMA_PADRAO, juntarFala, SEM_PROJETO } from '../shared/tipos';
-import type { Arquivado, Atualizacao, Cobranca, Conta, Contexto, Dicionario, ErroApp, Escolha, Ia, Idioma, Projeto, ProjetoRecente, Rascunho, Resposta, RespostaItem, ResultadoAnalise } from '../shared/tipos';
+import type { Arquivado, Atualizacao, Cobranca, Conta, Contexto, ErroApp, Escolha, Ia, Idioma, Projeto, ProjetoRecente, Rascunho, Resposta, RespostaItem, ResultadoAnalise } from '../shared/tipos';
 import type { Conferencia } from './AvisoAnalise';
 import { usarVoz } from './usarVoz';
 
@@ -19,7 +19,6 @@ export type Dialogo =
   | { tipo: 'gitignore'; pasta: string }
   | { tipo: 'contexto'; contexto: Contexto }
   | { tipo: 'historico'; itens: Arquivado[] }
-  | { tipo: 'dicionario'; dicionario: Dicionario }
   | { tipo: 'compartilhar' }
   | { tipo: 'mudancas' }
   | { tipo: 'voz' }
@@ -352,18 +351,6 @@ export function usarApp() {
       if (r.ok) return setDialogo({ tipo: 'historico', itens: r.dados });
       setDialogo(null);
       setErro(r.erro);
-    },
-    async abrirDicionario() {
-      const r = await api.lerDicionario();
-      if (r.ok) setDialogo({ tipo: 'dicionario', dicionario: r.dados });
-      else setErro(r.erro);
-    },
-    async salvarDicionario(texto: string): Promise<string | null> {
-      const r = await api.salvarDicionario(texto);
-      if (!r.ok) return r.erro.mensagem;
-      setDialogo(null);
-      setAviso(tr('Dicionário salvo. Vale a partir da próxima tradução.'));
-      return null;
     },
     async compartilhar() {
       setDialogo(null);

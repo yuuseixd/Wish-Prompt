@@ -23,7 +23,6 @@ It also:
 - attaches the project images that the prompt mentions
 - warns you when the project has changed since it was analyzed
 - keeps a history of requests and versions, per project
-- lets you edit the dictionary of terms it uses to write prompts
 
 The interface is in English.
 
@@ -81,7 +80,7 @@ Wish Prompt is free. If it helps you, you can [buy me a coffee](https://buymeaco
 
 ## Credits
 
-The dictionary draws on the public prompting guides from Anthropic and OpenAI, on Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and on Matt Pocock's [AI Coding Dictionary](https://github.com/mattpocock/dictionary-of-ai-coding).
+The built-in dictionary of terms draws on the public prompting guides from Anthropic and OpenAI, on Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and on Matt Pocock's [AI Coding Dictionary](https://github.com/mattpocock/dictionary-of-ai-coding).
 
 ## License
 

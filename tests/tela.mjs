@@ -395,19 +395,6 @@ async function rodar() {
   await a.clicar('Fechar');
   confere('histórico: versões, reabrir com as respostas e excluir com confirmação');
 
-  await a.clicar('Dicionário');
-  await a.escrever('[role=dialog] textarea', '# Dicionário do teste');
-  await a.clicar('Salvar correções');
-  await a.contem('Dicionário salvo.');
-  assert.equal(fs.readFileSync(path.join(base, 'dados', 'dicionario.md'), 'utf8'), '# Dicionário do teste');
-  await a.clicar('Dicionário');
-  await a.clicar('Restaurar o original');
-  await a.foto('10-dicionario');
-  await a.clicar('Salvar correções');
-  await a.ate(() => !document.querySelector('[role=dialog]'));
-  assert.ok(fs.readFileSync(path.join(base, 'dados', 'dicionario.md'), 'utf8').includes('Causa raiz'));
-  confere('dicionário: editar e restaurar');
-
   await a.clicar('Ver contexto');
   await a.clicar('Compartilhar com outros agentes');
   await a.contem('+ @.wish-prompt/CONTEXTO.md');

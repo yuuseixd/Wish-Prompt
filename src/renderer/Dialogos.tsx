@@ -103,18 +103,6 @@ export function Dialogos({ t }: { t: AppUI }) {
           )}
         />
       );
-    case 'dicionario':
-      return (
-        <Editor
-          titulo={tr('Dicionário')}
-          ajuda={tr('São os termos que o app usa para escrever os prompts. As mudanças valem para todos os projetos, a partir da próxima tradução.')}
-          rotulo={tr('Dicionário')}
-          inicial={d.dicionario.texto}
-          aoFechar={fechar}
-          salvar={t.salvarDicionario}
-          extras={(texto, trocar) => <Button variant="text" disabled={texto === d.dicionario.original} onClick={() => trocar(d.dicionario.original)}>{tr('Restaurar o original')}</Button>}
-        />
-      );
     case 'historico':
       return <JanelaHistorico t={t} itens={d.itens} />;
     case 'mudancas':

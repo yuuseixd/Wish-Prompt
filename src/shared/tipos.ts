@@ -201,12 +201,6 @@ export const PASTA_DO_CONTEXTO = '.wish-prompt';
 /** Linha acrescentada ao CLAUDE.md do projeto. */
 export const LINHA_COMPARTILHAR = `@${PASTA_DO_CONTEXTO}/CONTEXTO.md`;
 
-export interface Dicionario {
-  texto: string;
-  /** Como veio com o app, para restaurar. */
-  original: string;
-}
-
 export interface Atualizacao {
   /** Versão pronta para entrar. Null quando o app está em dia. */
   nova: string | null;
@@ -328,8 +322,6 @@ export interface Api {
   esquecerProjeto(pasta: string): Promise<Resposta<ProjetoRecente[]>>;
   conferirAnalise(pasta: string): Promise<Resposta<EstadoAnalise>>;
   compartilhar(pasta: string): Promise<Resposta<null>>;
-  lerDicionario(): Promise<Resposta<Dicionario>>;
-  salvarDicionario(texto: string): Promise<Resposta<null>>;
   cancelar(): Promise<Resposta<null>>;
   copiar(texto: string): Promise<Resposta<null>>;
   /** Imagens da última versão do prompt. */
