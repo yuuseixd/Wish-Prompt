@@ -166,6 +166,7 @@ async function rodar() {
     await a.mouse(c.x, c.y);
     await a.ate(aberta);
     const { topo, fim } = await a.js(ponto, 'pt');
+    if (altura === 900) assert.ok(topo > c.y, 'com espaço embaixo, a lista abre para baixo');
     assert.ok(topo >= 0 && fim <= altura, `a língua atual aparece na lista: ${topo} a ${fim} em ${altura}`);
     assert.ok((await a.js(larguraSobrando)) <= 0);
     await a.foto(`lingua-da-fala-${tema}-${largura}`);

@@ -57,7 +57,9 @@ const Caixa = styled('select')(({ theme }) => ({
   '&::picker-icon': { content: '""', width: 7, height: 7, marginTop: -4, borderRight: '2px solid', borderBottom: '2px solid', transform: 'rotate(45deg)' },
   '&::picker(select)': {
     minWidth: 'max(anchor-size(width), 190px)',
-    maxHeight: 'min(290px, 100%)',
+    // O navegador abriria para o lado com mais espaço. Aqui abre para baixo, e só sobe se não couber.
+    positionTryOrder: 'normal',
+    maxHeight: 290,
     margin: '6px 0',
     padding: 4,
     border: 0,
