@@ -1,0 +1,33 @@
+# Dependencies and build output
+node_modules/
+out/
+dist/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+.npmrc
+.netrc
+auth.json
+
+# Created by the app inside a project
+.wish-prompt/
+
+# System and editor files
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

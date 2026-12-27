@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["nome", "resumo", "stack", "entradas", "comandos", "estrutura", "convencoes", "regras_de_negocio", "areas_sensiveis", "duvidas"],
+  "properties": {
+    "nome": { "type": "string" },
+    "resumo": { "type": "string" },
+    "stack": { "type": "array", "items": { "type": "string" } },
+    "entradas": { "type": "array", "items": { "type": "string" } },
+    "comandos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rodar", "testar", "compilar"],
+      "properties": {
+        "rodar": { "type": ["string", "null"] },
+        "testar": { "type": ["string", "null"] },
+        "compilar": { "type": ["string", "null"] }
+      }
+    },
+    "estrutura": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caminho", "funcao"],
+        "properties": {
+          "caminho": { "type": "string" },
+          "funcao": { "type": "string" }
+        }
+      }
+    },
+    "convencoes": { "type": "array", "items": { "type": "string" } },
+    "regras_de_negocio": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["regra", "evidencia"],
+        "properties": {
+          "regra": { "type": "string" },
+          "evidencia": { "type": "string" }
+        }
+      }
+    },
+    "areas_sensiveis": { "type": "array", "items": { "type": "string" } },
+    "duvidas": { "type": "array", "items": { "type": "string" } }
+  }
+}

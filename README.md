@@ -1,0 +1,90 @@
+<img src="build/icon.png" alt="" width="96">
+
+# Wish Prompt
+
+Wish Prompt turns your rough ideas into clear, ready-to-use prompts for AI coding agents, by asking smart questions first and using your project's context.
+
+It is a Windows desktop app. You type or dictate what you want in your own words, answer a few questions, and copy a prompt that is ready to paste into your coding agent.
+
+> **Status:** under active development. There is no installer to download yet, so for now you build it from source. It works with Claude and ChatGPT, and you choose which one in the app.
+
+## How it works
+
+1. **Choose a project folder, or pick Just Prompt.** With a project, the app reads it once and saves a summary in `.wish-prompt/CONTEXTO.md`, which you can correct. With Just Prompt, there is no project: the app works only with what you write or say.
+2. **Say what you want.** Write it however it comes to mind.
+3. **Decide what is missing.** The app shows what it understood, then asks questions, lists its assumptions and suggests additions. Nothing is preselected, and nothing goes into the prompt without your answer.
+4. **Copy the prompt.** Every part comes from your request, your answers or your project, if you opened one. Anything you left out stays out.
+
+It also:
+
+- works out whether you want code, an image, a video or a document, and brings in only the project details that fit. You can also pick code, image and video yourself, one or more
+- asks its questions in the language you wrote your request in
+- writes the prompt in English, Portuguese, Spanish, French, German or Italian, whatever language you write your request in
+- attaches the project images that the prompt mentions
+- warns you when the project has changed since it was analyzed
+- keeps a history of requests and versions, per project
+- lets you edit the dictionary of terms it uses to write prompts
+
+The interface is in English.
+
+## Requirements
+
+- Windows 10 or 11, 64-bit
+- One of these, or both:
+  - [Claude Code](https://code.claude.com/docs/en/setup) for Windows, with a Claude subscription or an Anthropic Console account
+  - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it
+- [Node.js](https://nodejs.org) 24 and [Git](https://git-scm.com), to build from source
+
+## Run it from source
+
+From the project folder:
+
+```bash
+npm install
+npm run dev
+```
+
+To build the installer, which ends up in `dist/`:
+
+```bash
+npm run instalador
+```
+
+### Voice input (optional)
+
+Dictation shows the words as you speak and follows the AI you chose. With Claude, the audio goes to Anthropic through your Claude account. With ChatGPT, it goes to OpenAI through your ChatGPT account. The microphone stays off until you agree, and you can turn dictation off at any time.
+
+- **Claude** listens in one language at a time. It starts with your Windows language, or English if that one isn't supported, and you can pick any of the [20 languages Claude Code supports](https://code.claude.com/docs/en/voice-dictation#change-the-dictation-language). It needs a Claude subscription, not an API key.
+- **ChatGPT** recognizes the language you speak. It uses the Codex voice conversation channel, which is experimental and may change. The app discards ChatGPT's spoken replies and stops any task it tries to start, so your words only become text.
+
+## Your account and your data
+
+- You sign in on Anthropic's or OpenAI's website. Claude Code keeps the Claude credential, and Codex keeps the ChatGPT one in Windows Credential Manager. The app never sees, stores or forwards your password, sign-in link or code.
+- Your requests and the project excerpts needed to answer them are sent to the AI you chose, through your own account, and they use your plan's limits.
+- `.env` files, keys and certificates are off limits. Claude Code is told not to read them. Codex has no access to your project at all: it can only ask the app for a file, and the app refuses those.
+- The ChatGPT sign-in belongs to this app only. Your personal Codex settings and instructions are not used or changed.
+- Requests, answers and history stay on your computer. The app has no server and collects no usage data.
+
+## Tests
+
+```bash
+npm run tipos       # type checking
+npm test            # unit tests
+npm run test:tela   # opens the real app with Claude Code and Codex simulated
+```
+
+None of these commands call an AI or use your plan. The code and its comments are in Portuguese.
+
+## Support
+
+Wish Prompt is free. If it helps you, you can [buy me a coffee](https://buymeacoffee.com/yuuseixd).
+
+## Credits
+
+The dictionary draws on the public prompting guides from Anthropic and OpenAI, on Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and on Matt Pocock's [AI Coding Dictionary](https://github.com/mattpocock/dictionary-of-ai-coding).
+
+## License
+
+[MIT](LICENSE)
+
+Wish Prompt is an independent project. It is not affiliated with or endorsed by Anthropic or OpenAI.

@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entendimento", "perguntas", "premissas", "ajustes", "avisos", "arquivos_relevantes"],
+  "properties": {
+    "entendimento": { "type": "string" },
+    "perguntas": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "texto", "opcoes", "recomendada", "motivo"],
+        "properties": {
+          "id": { "type": "string" },
+          "texto": { "type": "string" },
+          "opcoes": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string" } },
+          "recomendada": { "type": "integer", "description": "Posição da opção em opcoes, começando em 0" },
+          "motivo": { "type": "string" }
+        }
+      }
+    },
+    "premissas": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "texto"],
+        "properties": {
+          "id": { "type": "string" },
+          "texto": { "type": "string" }
+        }
+      }
+    },
+    "ajustes": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "texto_no_prompt", "motivo", "recomendado", "risco"],
+        "properties": {
+          "id": { "type": "string" },
+          "texto_no_prompt": { "type": "string" },
+          "motivo": { "type": "string" },
+          "recomendado": { "type": "boolean" },
+          "risco": { "type": ["string", "null"], "description": "O que acontece se for recusado. Só para segurança ou ação irreversível; nos demais, null" }
+        }
+      }
+    },
+    "avisos": { "type": "array", "items": { "type": "string" } },
+    "arquivos_relevantes": { "type": "array", "items": { "type": "string" } }
+  }
+}

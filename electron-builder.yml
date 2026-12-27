@@ -1,0 +1,39 @@
+appId: io.github.yuuseixd.wish-prompt
+productName: Wish Prompt
+directories:
+  output: dist
+  buildResources: build
+# Tudo já vai compilado em out/, menos o node-pty, que tem parte nativa e só precisa dos arquivos deste Windows.
+files:
+  - out/**
+  - package.json
+  - '!node_modules/node-pty/{deps,scripts,src,third_party,typings}/**'
+  - '!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**'
+  - '!node_modules/node-pty/**/{*.pdb,*.map,*.test.js,winpty*,pty.node,binding.gyp}'
+  - '!node_modules/node-addon-api/**'
+# O Windows só carrega arquivo nativo fora do app.asar.
+asarUnpack:
+  - node_modules/node-pty/**
+electronLanguages: [pt-BR, en-US]
+# Reaproveita o Electron já baixado pelo npm.
+electronDist: node_modules/electron/dist
+npmRebuild: false
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  target: nsis
+  icon: build/icon.ico
+nsis:
+  # Instala só para o usuário atual, sem pedir administrador. Desinstalar mantém os dados.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  deleteAppDataOnUninstall: false
+  # O código que o Windows já conhece das versões com o nome antigo. Mudar criaria um segundo programa em vez de atualizar.
+  guid: d5c789b8-9887-594c-8415-97dafc782823
+  artifactName: Wish-Prompt-Setup-${version}.${ext}
+publish: null
