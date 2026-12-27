@@ -35,6 +35,8 @@ const explicar = (aviso: string) => tr(TRADUCAO.find(([padrao]) => padrao.test(a
 
 export class Ditado {
   private terminal: IPty | null = null;
+  /** Cumprida quando o último terminal aberto terminar de fechar. */
+  private fim: Promise<void> = Promise.resolve();
   private servidor: http.Server | null = null;
   private tela = new xterm.Terminal({ cols: COLUNAS, rows: LINHAS, allowProposedApi: true });
   private abertura: Promise<void> | null = null;
@@ -149,7 +151,12 @@ export class Ditado {
     this.mudar({ fase: 'desligado', motivo: null });
   }
 
-  /** Síncrono: também é usado ao fechar o app. */
+  /** Ao sair do app. O node-pty avisa o fim por outra linha de execução, e sair antes desse aviso derruba o programa. */
+  async encerrarAoSair(): Promise<void> {
+    this.encerrar();
+    await Promise.race([this.fim, dormir(3000)]);
+  }
+
   encerrar(): void {
     this.pararDeAcompanhar();
     this.gravando = false;
@@ -197,6 +204,7 @@ export class Ditado {
       useConptyDll: true,
     });
     this.terminal = terminal;
+    this.fim = new Promise((terminou) => terminal.onExit(() => terminou()));
     // Escrever em um terminal que acabou de fechar gera um erro sem dono, que derrubaria o app.
     const { _agent, on } = terminal as unknown as { _agent?: { inSocket?: NodeJS.EventEmitter }; on(nome: string, f: () => void): void };
     _agent?.inSocket?.on('error', () => undefined);

@@ -20,8 +20,8 @@ const nomeDaFala = (fala: Fala) => {
   return nome.charAt(0).toUpperCase() + nome.slice(1);
 };
 
-/** Quem vai ouvir no próximo clique, em que língua, e o motivo quando não dá. */
-function Situacao({ t: { ia, ditado, linguaFalada } }: { t: AppUI }) {
+/** Quem vai ouvir no próximo clique, e o motivo quando não dá. */
+function Situacao({ t: { ia, ditado } }: { t: AppUI }) {
   const nome = { ia: IAS[ia] };
   const pronto = ditado.fase === 'pronto';
   const texto = ditado.fase === 'falhou'
@@ -30,8 +30,62 @@ function Situacao({ t: { ia, ditado, linguaFalada } }: { t: AppUI }) {
   return (
     <Typography role="status" component="span" sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 1, fontSize: 13, color: 'text.secondary' }}>
       <Box component="span" aria-hidden="true" sx={{ flexShrink: 0, width: 8, height: 8, borderRadius: '50%', border: 1, borderColor: pronto ? 'success.main' : 'text.secondary', bgcolor: pronto ? 'success.main' : 'transparent' }} />
-      {ia === 'claude' && ditado.fase !== 'falhou' ? `${texto} (${nomeDaFala(linguaFalada)})` : texto}
+      {texto}
     </Typography>
+  );
+}
+
+/** A caixa e a lista são do navegador, com teclado e busca pela letra, só que nas cores do app. */
+const Caixa = styled('select')(({ theme }) => ({
+  '&, &::picker(select)': { appearance: 'base-select' as 'none' },
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 10,
+  minHeight: 40,
+  padding: '0 14px',
+  border: 0,
+  borderRadius: 10,
+  font: 'inherit',
+  fontSize: 14,
+  fontWeight: 600,
+  color: (theme.vars ?? theme).palette.text.primary,
+  backgroundColor: 'var(--realce)',
+  cursor: 'pointer',
+  '&:hover:enabled': { backgroundColor: (theme.vars ?? theme).palette.divider },
+  '&:focus-visible': { outline: `2px solid ${(theme.vars ?? theme).palette.text.primary}`, outlineOffset: 2 },
+  '&:disabled': { cursor: 'default', opacity: 0.6 },
+  '&::picker-icon': { content: '""', width: 7, height: 7, marginTop: -4, borderRight: '2px solid', borderBottom: '2px solid', transform: 'rotate(45deg)' },
+  '&::picker(select)': {
+    minWidth: 'max(anchor-size(width), 190px)',
+    maxHeight: 'min(290px, 100%)',
+    margin: '6px 0',
+    padding: 4,
+    border: 0,
+    borderRadius: 10,
+    color: (theme.vars ?? theme).palette.text.primary,
+    backgroundColor: 'var(--caixa)',
+    boxShadow: `0 0 0 1px ${(theme.vars ?? theme).palette.divider}, 0 18px 40px -8px rgb(0 0 0 / .55)`,
+  },
+  '& option': { minHeight: 36, padding: '0 10px', borderRadius: 7, fontWeight: 500, justifyContent: 'space-between' },
+  '& option:hover, & option:focus-visible': { outline: 0, backgroundColor: (theme.vars ?? theme).palette.divider },
+  '& option::checkmark': { order: 1, color: 'var(--marca)' },
+  '& hr': { margin: '4px 0', border: 0, borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}` },
+}));
+
+const DESLIGAR = 'desligar';
+
+/** Só o Claude precisa saber a língua. Com o ChatGPT, a mesma caixa diz que é automática. */
+function LinguaDaFala({ t }: { t: AppUI }) {
+  const claude = t.ia === 'claude';
+  return (
+    <Box component="label" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+      {tr('Língua da fala')}
+      <Caixa name="lingua-da-fala" disabled={!!t.tarefa} value={claude ? t.linguaFalada : 'automatica'} onChange={({ target: { value } }) => void (value === DESLIGAR ? t.aceitarVoz(false) : t.mudarFala(value as Fala))}>
+        {claude ? FALAS.map((f) => <option key={f} value={f}>{nomeDaFala(f)}</option>) : <option value="automatica">{tr('Automática')}</option>}
+        <hr />
+        <option value={DESLIGAR}>{tr('Desligar o ditado')}</option>
+      </Caixa>
+    </Box>
   );
 }
 
@@ -45,7 +99,7 @@ export function BotaoVoz({ t }: { t: AppUI }) {
         {t.aceitaVoz && (
           <>
             <Situacao t={t} />
-            <Button variant="text" size="small" aria-label={tr('Opções do ditado')} disabled={!!t.tarefa} onClick={() => t.setDialogo({ tipo: 'voz' })}>{tr('Trocar')}</Button>
+            <LinguaDaFala t={t} />
           </>
         )}
       </Box>
@@ -81,21 +135,20 @@ const Lista = styled('select')(({ theme }) => ({
   borderRadius: theme.shape.borderRadius,
 }));
 
-/** Na primeira vez, pede o sim antes de ligar qualquer coisa. Depois, é onde se troca a língua ou se desliga. */
+/** Na primeira vez, pede o sim antes de ligar qualquer coisa. */
 export function JanelaVoz({ t }: { t: AppUI }) {
   const ia = { ia: IAS[t.ia] };
   const fechar = () => t.setDialogo(null);
-  const responder = (sim: boolean) => {
-    fechar();
-    void t.aceitarVoz(sim);
-  };
   return (
     <Janela
       titulo={tr('Ditado do {ia}', ia)}
       aoFechar={fechar}
-      acoes={t.aceitaVoz
-        ? <><Button variant="text" onClick={() => responder(false)}>{tr('Desligar o ditado')}</Button><Button onClick={fechar}>{tr('Fechar')}</Button></>
-        : <><Button variant="text" onClick={fechar}>{tr('Agora não')}</Button><Button onClick={() => responder(true)}>{tr('Usar o ditado do {ia}', ia)}</Button></>}
+      acoes={
+        <>
+          <Button variant="text" onClick={fechar}>{tr('Agora não')}</Button>
+          <Button onClick={() => { fechar(); void t.aceitarVoz(true); }}>{tr('Usar o ditado do {ia}', ia)}</Button>
+        </>
+      }
     >
       <Typography>
         {t.ia === 'claude'

@@ -63,6 +63,7 @@ async function ditado(a, fotos) {
   await a.contem('Ditado do ChatGPT pronto');
   assert.ok(!(await a.texto()).includes('Ditado do Claude'));
   assert.equal(fs.existsSync(path.join(simulador, 'ditado-chamada.json')), false, 'o ditado do Claude não pode abrir');
+  assert.deepEqual(await a.js(() => [...document.querySelectorAll('[name=lingua-da-fala] option')].map((o) => o.text)), ['Automática', 'Desligar o ditado']);
   await fotos('gpt-voz-pronta');
   await a.clicar('Falar');
   await atender();

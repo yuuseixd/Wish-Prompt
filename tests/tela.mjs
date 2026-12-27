@@ -89,10 +89,12 @@ async function rodar() {
     return false;
   };
   const falarEm = (v) => {
-    const lista = document.querySelector('[role=dialog] select');
+    const lista = document.querySelector('[role=dialog] select, [name=lingua-da-fala]');
     lista.value = v;
     lista.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  const caixa = () => document.querySelector('[name=lingua-da-fala]')?.value;
+  assert.equal(await a.js(caixa), undefined, 'sem o sim da pessoa, só aparece o botão de falar');
   const fala = 'cria um hook de debounce no campo de busca e roda o lint antes do commit';
   ditar({ fala, confianca: true });
   await a.clicar('Falar');
@@ -100,7 +102,8 @@ async function rodar() {
   await a.js(falarEm, 'pt');
   await a.ate(() => document.querySelector('[role=dialog] select').value === 'pt');
   await a.clicar('Usar o ditado do Claude');
-  await a.contem('Ditado do Claude pronto (Português)');
+  await a.contem('Ditado do Claude pronto');
+  assert.equal(await a.js(caixa), 'pt');
   assert.equal(sessao().ajustes.language, 'pt');
   await a.foto('ditado-pronto');
   await a.clicar('Falar');
@@ -137,6 +140,7 @@ async function rodar() {
   ditar({ fala, semMicrofone: true });
   a = await abrir();
   await a.contem('Ditado do Claude pronto');
+  assert.equal(await a.js(caixa), 'pt', 'a língua da fala continua salva');
   assert.notEqual(sessao().pid, primeira);
   confere('a escolha fica salva, o Claude Code abre junto com o app e fecha com ele');
 
@@ -152,20 +156,36 @@ async function rodar() {
 
   const segunda = sessao().pid;
   ditar({ fala });
-  await a.clicar('Opções do ditado');
-  await a.ate(() => document.querySelector('[role=dialog] select')?.value === 'pt');
-  await a.js(falarEm, 'en');
-  await a.ate(() => document.querySelector('[role=dialog] select').value === 'en');
-  await a.foto('ditado-opcoes');
-  await a.clicar('Fechar');
-  await a.contem('Ditado do Claude pronto (Inglês)');
+  // Com o mouse de verdade: a lista abre inteira dentro da janela, com as 20 línguas e a opção de desligar.
+  const aberta = () => document.querySelector('[name=lingua-da-fala]').matches(':open');
+  const ponto = (v) => { if (!v) document.querySelector('[name=lingua-da-fala]').scrollIntoView({ block: 'center' }); const r = (v ? document.querySelector(`[name=lingua-da-fala] option[value=${v}]`) : document.querySelector('[name=lingua-da-fala]')).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, topo: r.top, fim: r.bottom }; };
+  assert.equal(await a.js(() => document.querySelectorAll('[name=lingua-da-fala] option').length), 21);
+  for (const [largura, altura, tema] of [[720, 560, 'light'], [1240, 900, 'dark'], [1240, 900, 'light']]) {
+    await a.tela(largura, tema, altura);
+    const c = await a.js(ponto);
+    await a.mouse(c.x, c.y);
+    await a.ate(aberta);
+    const { topo, fim } = await a.js(ponto, 'pt');
+    assert.ok(topo >= 0 && fim <= altura, `a língua atual aparece na lista: ${topo} a ${fim} em ${altura}`);
+    assert.ok((await a.js(larguraSobrando)) <= 0);
+    await a.foto(`lingua-da-fala-${tema}-${largura}`);
+    await a.tecla('Escape', 27);
+    await a.ate(() => !document.querySelector('[name=lingua-da-fala]').matches(':open'));
+  }
+  const meio = await a.js(ponto);
+  await a.mouse(meio.x, meio.y);
+  await a.ate(aberta);
+  await a.js(() => document.querySelector('[name=lingua-da-fala] option[value=en]').scrollIntoView({ block: 'center' }));
+  const ingles = await a.js(ponto, 'en');
+  await a.mouse(ingles.x, ingles.y);
+  await a.ate(() => document.querySelector('[name=lingua-da-fala]').value === 'en');
   assert.ok(await morreu(segunda));
+  await a.contem('Ditado do Claude pronto');
   assert.equal(sessao().ajustes.language, 'en');
   confere('trocar a língua falada reabre o ditado nela e fica salvo');
   const terceira = sessao().pid;
-  await a.clicar('Opções do ditado');
-  await a.clicar('Desligar o ditado');
-  await a.ate(() => !document.querySelector('[aria-label="Opções do ditado"]'));
+  await a.js(falarEm, 'desligar');
+  await a.ate(() => !document.querySelector('[name=lingua-da-fala]'));
   assert.ok(await morreu(terceira));
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(base, 'dados', 'preferencias.json'), 'utf8'))).sort(), ['fala', 'idioma', 'tema']);
   assert.equal((await a.js(() => window.wishPrompt.comecarDitado('claude'))).erro?.tipo, 'ditado');

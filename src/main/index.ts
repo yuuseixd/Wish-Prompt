@@ -521,11 +521,17 @@ if (process.argv.includes(APLICAR)) {
     janela?.focus();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => {
-    ditadoClaude.encerrar();
+  let saindo = false;
+  app.on('will-quit', (e) => {
+    // A janela já sumiu. Só o app.exit() abaixo encerra de verdade.
+    e.preventDefault();
+    if (saindo) return;
+    saindo = true;
+    const ditadoFechou = ditadoClaude.encerrarAoSair();
     ditadoChatgpt.encerrar();
     encerrarLogin();
     encerrarAoSair();
+    void ditadoFechou.finally(() => app.exit());
   });
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);

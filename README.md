@@ -51,10 +51,10 @@ npm run instalador
 
 ### Voice input (optional)
 
-Dictation shows the words as you speak and follows the AI you chose. With Claude, the audio goes to Anthropic through your Claude account. With ChatGPT, it goes to OpenAI through your ChatGPT account. The microphone stays off until you agree, and you can turn dictation off at any time.
+Dictation shows the words as you speak and follows the AI you chose. With Claude, the audio goes to Anthropic through your Claude account. With ChatGPT, it goes to OpenAI through your ChatGPT account. The microphone stays off until you agree, and you can turn dictation off at any time, at the end of the **Speak language** list next to the microphone button.
 
-- **Claude** listens in one language at a time. It starts with your Windows language, or English if that one isn't supported, and you can pick any of the [20 languages Claude Code supports](https://code.claude.com/docs/en/voice-dictation#change-the-dictation-language). It needs a Claude subscription, not an API key.
-- **ChatGPT** recognizes the language you speak. It uses the Codex voice conversation channel, which is experimental and may change. The app discards ChatGPT's spoken replies and stops any task it tries to start, so your words only become text.
+- **Claude** listens in one language at a time. It starts with your Windows language, or English if that one isn't supported, and **Speak language** offers the [20 languages Claude Code supports](https://code.claude.com/docs/en/voice-dictation#change-the-dictation-language). The app remembers your choice. It needs a Claude subscription, not an API key.
+- **ChatGPT** recognizes the language you speak, so the box shows **Automatic**. It uses the Codex voice conversation channel, which is experimental and may change. The app discards ChatGPT's spoken replies and stops any task it tries to start, so your words only become text.
 
 ## Your account and your data
 
