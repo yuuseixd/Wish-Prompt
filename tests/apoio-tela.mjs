@@ -123,7 +123,12 @@ export async function abrir() {
     if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) erros.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') erros.push(m.params.entry.text);
   });
-  const cmd = (method, params = {}) => new Promise((r) => { espera.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  // Sem resposta da janela, o roteiro reprova e diz onde parou, em vez de esperar para sempre.
+  const cmd = (method, params = {}) => new Promise((ok, falhou) => {
+    const limite = setTimeout(() => falhou(new Error(`a janela não respondeu em 30 s: ${method} ${String(params.expression ?? '').slice(0, 300)}`)), 30_000);
+    espera.set(++id, (m) => { clearTimeout(limite); ok(m); });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
   await Promise.all([cmd('Runtime.enable'), cmd('Log.enable'), cmd('Page.enable')]);
   const tela = (width, tema, height = 900) => Promise.all([
     cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
@@ -183,7 +188,7 @@ export async function abrir() {
     fechar: async () => {
       await conferirNomes();
       const saiu = new Promise((r) => processo.once('exit', r));
-      void cmd('Browser.close');
+      ws.send(JSON.stringify({ id: ++id, method: 'Browser.close' }));
       await saiu;
     },
   };

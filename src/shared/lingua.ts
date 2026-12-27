@@ -21,4 +21,9 @@ export const tr = (texto: Texto, valores?: Valores) => trEm(atual, texto, valore
 
 /** Em inglês o mês vai por extenso: 03/04 muda de sentido de um país para outro. */
 export const dataCurta = (iso: string, qual = atual) => new Intl.DateTimeFormat(qual, { dateStyle: qual === 'en' ? 'medium' : 'short' }).format(new Date(iso));
+/** Dia e mês, para lugares estreitos. O ano só aparece quando não é o atual. */
+export const dataDia = (iso: string, qual = atual, hoje = new Date()) => {
+  const data = new Date(iso);
+  return data.getFullYear() === hoje.getFullYear() ? new Intl.DateTimeFormat(qual, { day: 'numeric', month: 'short' }).format(data) : dataCurta(iso, qual);
+};
 export const dataHora = (iso: string) => new Intl.DateTimeFormat(atual, { dateStyle: atual === 'en' ? 'medium' : 'short', timeStyle: 'short' }).format(new Date(iso));

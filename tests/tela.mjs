@@ -431,10 +431,14 @@ async function rodar() {
   await a.contem('Análise em dia.');
   confere('dois projetos na lista; mudança avisada, sem analisar sozinho, e resolvida em "Analisar de novo"');
 
+  const remover = () => getComputedStyle(document.querySelector('[aria-label="Tirar Loja de peças da lista"]')).opacity;
+  assert.equal(await a.js(remover), '0');
+  await a.js(() => document.querySelector('[aria-label="Tirar Loja de peças da lista"]').previousElementSibling.focus());
+  assert.equal(await a.js(remover), '1');
   await a.js(() => document.querySelector('[aria-label="Tirar Loja de peças da lista"]').click());
   await a.ate(() => document.querySelectorAll('nav li').length === 1);
   assert.ok(fs.existsSync(path.join(outra, '.wish-prompt', 'contexto.json')));
-  confere('tirar da lista não apaga nada do projeto');
+  confere('tirar da lista: o × aparece ao chegar no projeto, e nada dele é apagado');
 
   const espera = (nome) => a.ate((n) => document.querySelector('header')?.dataset.estado === n, nome);
   const manifesto = path.join(pasta, 'package.json');

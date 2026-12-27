@@ -2,7 +2,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { dataCurta, tr } from '../shared/lingua';
+import { dataCurta, dataDia, tr } from '../shared/lingua';
 import { SEM_PROJETO, type ProjetoRecente } from '../shared/tipos';
 import { EstadoCurto } from './AvisoAnalise';
 import { BotaoTema } from './pecas';
@@ -55,14 +55,14 @@ function Item({ t, p }: { t: AppUI; p: ProjetoRecente }) {
   const livre = p.pasta === SEM_PROJETO;
   const analise = livre ? tr('Sem projeto') : p.analisadoEm ? tr('Analisado em {data}', { data: dataCurta(p.analisadoEm) }) : tr('Sem análise');
   return (
-    <Box component="li" sx={{ position: 'relative', minWidth: 0 }}>
+    <Box component="li" sx={{ position: 'relative', minWidth: 0, ...REMOVER_AO_PASSAR }}>
       <Abrir type="button" disabled={!!t.tarefa} aria-current={atual || undefined} title={livre ? analise : `${p.pasta}\n${analise}`} onClick={() => void t.abrir(p.pasta)}>
         <Box component="span" aria-hidden="true" sx={{ flex: 'none', width: 38, height: 38, display: 'grid', placeItems: 'center', borderRadius: '9px', bgcolor: corDe(p.pasta), color: '#0d1216', fontSize: 15, fontWeight: 700 }}>{siglaDe(p.nome)}</Box>
         <Box component="span" sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="span" noWrap sx={{ display: 'block', fontWeight: 600, lineHeight: 1.35 }}>{p.nome}</Typography>
           {/* Corta o começo: o fim do caminho é o que diferencia projetos de mesmo nome. */}
           {repetido && <Typography component="span" noWrap color="textSecondary" sx={{ display: 'block', fontSize: 12, direction: 'rtl', textAlign: 'left' }}><bdi>{p.pasta}</bdi></Typography>}
-          {atual && t.conferencia ? <EstadoCurto conferencia={t.conferencia} /> : <Typography component="span" noWrap color="textSecondary" sx={{ display: 'block', fontSize: 12 }}>{p.analisadoEm ? tr('Lido em {data}', { data: dataCurta(p.analisadoEm) }) : analise}</Typography>}
+          {atual && t.conferencia ? <EstadoCurto conferencia={t.conferencia} /> : <Typography component="span" noWrap color="textSecondary" sx={{ display: 'block', fontSize: 12 }}>{p.analisadoEm ? dataDia(p.analisadoEm) : analise}</Typography>}
         </Box>
       </Abrir>
       {p.pasta !== t.projeto?.pasta && (
@@ -77,6 +77,14 @@ const acao = { justifyContent: 'flex-start', px: 1.25, color: 'text.secondary', 
 const Xicara = () => (
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM17 10h1.500a2.500 2.500 0 0 1 0 5H17M8 2v3M13 2v3" /></svg>
 );
+
+/** O × só aparece com o mouse em cima ou com o foco do teclado, para o nome ter mais espaço. Em tela de toque, aparece sempre. */
+const REMOVER_AO_PASSAR = {
+  '@media (hover: hover)': {
+    '&:not(:hover, :focus-within) > button:first-of-type': { pr: 1 },
+    '&:not(:hover, :focus-within) > button + button': { opacity: 0 },
+  },
+};
 
 /** Lista de projetos e ações gerais. */
 export function BarraLateral({ t }: { t: AppUI }) {

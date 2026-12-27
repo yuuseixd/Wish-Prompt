@@ -234,7 +234,6 @@ export const EN = {
   // Projetos
   'Analisado em {data}': 'Analyzed on {data}',
   'Sem análise': 'Not analyzed',
-  'Lido em {data}': 'Read on {data}',
   'Tirar {nome} da lista': 'Remove {nome} from the list',
   'Tirar da lista. Nada é apagado.': 'Remove from the list. Nothing is deleted.',
   'Novo projeto': 'New project',

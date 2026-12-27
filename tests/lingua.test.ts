@@ -9,7 +9,7 @@ import { Rascunhos } from '../src/main/rascunhos';
 import { Tradutor } from '../src/main/tradutor';
 import { situacao } from '../src/shared/confirmacao';
 import { EN } from '../src/shared/en';
-import { definirLingua, LINGUA_PADRAO, tr } from '../src/shared/lingua';
+import { dataDia, definirLingua, LINGUA_PADRAO, tr } from '../src/shared/lingua';
 import { descreverConta, type Rascunho } from '../src/shared/tipos';
 import { analise, falso, pastaTemporaria } from './apoio';
 import { EDITADO, geracao, interpretacao, pedido, respostas } from './heroi-dj';
@@ -33,6 +33,12 @@ describe('tradução', () => {
     const codigo = fs.readdirSync(raiz, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('en.ts')).map((f) => fs.readFileSync(path.join(raiz, f), 'utf8')).join('\n');
     const escrito = (t: string) => [`'${t.replaceAll('\\', '\\\\')}'`, `"${t}"`].some((x) => codigo.includes(x));
     expect(Object.keys(EN).filter((t) => !escrito(t))).toEqual([]);
+  });
+
+  it('a data curta só traz o ano quando não é o atual', () => {
+    const hoje = new Date(2026, 11, 27);
+    expect(dataDia('2026-12-25T12:00:00Z', 'en', hoje)).toBe('Dec 25');
+    expect(dataDia('2025-12-25T12:00:00Z', 'en', hoje)).toBe('Dec 25, 2025');
   });
 
   it('erros, conta e o que falta saem em inglês', () => {
