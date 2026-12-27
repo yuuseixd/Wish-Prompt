@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/comic.png" alt="Three-panel comic. One: someone shouts at the computer for a 10% off coupon in the cart and gets three wrong answers: a poem about coupons, ten carts and a deleted cart. Two: Wish Prompt asks if delivery is discounted too, and they pick products only. Three: they paste the prompt, it works, and they say: that's exactly it!">
+</p>
+
 <img src="build/icon.png" alt="" width="96">
 
 # Wish Prompt
@@ -7,6 +11,12 @@ Wish Prompt turns your rough ideas into clear, ready-to-use prompts for AI codin
 It is a Windows desktop app. You type or dictate what you want in your own words, answer a few questions, and copy a prompt that is ready to paste into your coding agent.
 
 > **Status:** under active development. There is no installer to download yet, so for now you build it from source. It works with Claude and ChatGPT, and you choose which one in the app.
+
+## See it in action
+
+<a href="docs/wish-prompt.mp4"><img src="docs/preview.webp" alt="Silent preview: a rough request about missing cake photos is typed, a few questions are answered, and a clear prompt is copied." width="880"></a>
+
+[Download the full video](docs/wish-prompt.mp4) (91 seconds, with sound). Luna Bakery is a fictional shop. The screens are real, with example answers, and the preview is sped up.
 
 ## How it works
 
