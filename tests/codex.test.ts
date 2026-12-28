@@ -69,8 +69,14 @@ describe('runWith', () => {
     expect((await errorFrom(() => runWith(scenario))).kind).toBe(kind);
   });
 
-  it.each(['terminal', 'edit'])('stops right away if Codex tries to use %s', async (scenario) => {
-    expect((await errorFrom(() => runWith(scenario))).message).toContain("a tool the app doesn't allow");
+  it.each([['terminal', 'command_execution'], ['edit', 'file_change'], ['otherTool', 'tool_call made_up'], ['readsSource', 'mcp_tool_call read_mcp_resource'], ['listsElsewhere', 'mcp_tool_call list_mcp_resources']])('stops right away if Codex tries to use %s, and says which tool it was', async (scenario, name) => {
+    const error = await errorFrom(() => runWith(scenario));
+    expect(error).toMatchObject({ kind: 'program', message: expect.stringContaining(`a tool the app doesn't allow (${name})`), details: expect.stringContaining(`Refused tool: ${name}`) });
+    expect(JSON.stringify(error)).not.toContain('.env');
+  });
+
+  it('lets a model list the sources, which reads nothing', async () => {
+    await expect(runWith('lists')).resolves.toBeTruthy();
   });
 
   it('cancels and respects the time limit', async () => {

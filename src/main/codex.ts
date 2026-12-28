@@ -198,7 +198,9 @@ export function classifyCodex(text: string, code?: number | null): Failure {
 const ALLOWED = ['agent_message', 'reasoning', 'todo_list', 'error'];
 const allowed = ({ type = '', tool = '', server }: NonNullable<HookEvent['item']>) =>
   // "exec" and "wait" are Codex's isolated JavaScript, with no disk or network. The reader is called through it.
-  ALLOWED.includes(type) || (type === 'tool_call' && ['exec', 'wait'].includes(tool)) || (type === 'mcp_tool_call' && server === 'reader');
+  ALLOWED.includes(type) || (type === 'tool_call' && ['exec', 'wait'].includes(tool)) || (type === 'mcp_tool_call' && server === 'reader') ||
+  // Codex's own, and they only list: the reader is the only source there, and it has nothing to list. Reading a source stays blocked.
+  (type === 'mcp_tool_call' && server === 'codex' && ['list_mcp_resources', 'list_mcp_resource_templates'].includes(tool));
 
 const HOW_TO_READ = `
 PROJECT FILES
@@ -245,8 +247,11 @@ export async function runCodex(o: Execution): Promise<unknown> {
       minutes: o.minutes,
       signal: o.signal,
       handle(e, interrupt) {
-        if (e.item && !allowed(e.item)) interrupt(failure('program', "Codex tried to use a tool the app doesn't allow, so it was stopped. Update the app before trying again."));
-        else if (e.type === 'item.completed' && e.item?.type === 'agent_message') answer = e.item.text ?? '';
+        if (e.item && !allowed(e.item)) {
+          // Only the type and the name: what the model wanted to do with it may carry pieces of the request.
+          const name = [e.item.type, e.item.tool].filter(Boolean).join(' ').slice(0, 80);
+          interrupt(failure('program', `The model ${model.display_name ?? model.slug} tried to use a tool the app doesn't allow (${name}), so the app stopped it. Your request is still here. Try again, or pick another model with /model in Codex.`).note(`Refused tool: ${name}`));
+        } else if (e.type === 'item.completed' && e.item?.type === 'agent_message') answer = e.item.text ?? '';
         else if (e.type === 'turn.completed') complete = true;
         else if (e.type === 'turn.failed') error = e.error?.message ?? error;
         else if (e.type === 'error') error = e.message ?? error;
