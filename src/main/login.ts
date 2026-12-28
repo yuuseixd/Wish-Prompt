@@ -1,63 +1,62 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
-import { tr } from '../shared/lingua';
-import type { Cobranca } from '../shared/tipos';
-import { limparAmbiente, type Executavel } from './claude';
-import { ambienteCodex, LOGIN_CODEX } from './codex';
-import { Falha } from './erros';
-import { matarArvore, TASKKILL } from './processo';
+import type { Billing } from '../shared/types';
+import { cleanEnvironment, type Executable } from './claude';
+import { codexEnvironment, CODEX_LOGIN } from './codex';
+import { Failure } from './errors';
+import { killTree, TASKKILL } from './process';
 
-const MINUTOS = 10;
-let atual: { filho: ChildProcess; cancelar: () => void } | null = null;
+const MINUTES = 10;
+let current: { child: ChildProcess; cancel: () => void } | null = null;
 
-const iaDe = (exe: Executavel) => (exe.casa ? 'chatgpt' : 'claude');
-const ambiente = (exe: Executavel) => (exe.casa ? ambienteCodex(process.env, exe.casa) : limparAmbiente(process.env));
+const aiOf = (exe: Executable) => (exe.home ? 'chatgpt' : 'claude');
+const environment = (exe: Executable) => (exe.home ? codexEnvironment(process.env, exe.home) : cleanEnvironment(process.env));
 
 /**
- * Abre o login oficial do Claude Code ou do Codex, que segue no navegador, e espera terminar.
- * Entrada e saída ficam desligadas: o app não vê o link, o código nem a credencial.
+ * Opens the official Claude Code or Codex sign-in, which continues in the browser, and waits for it to finish.
+ * Input and output are off: the app never sees the link, the code or the credential.
  */
-export function entrar(exe: Executavel, cobranca: Cobranca, minutos = MINUTOS): Promise<void> {
+export function signIn(exe: Executable, billing: Billing, minutes = MINUTES): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (atual) return reject(new Falha('ocupado'));
-    const filho = spawn(exe.comando, [...exe.antes, ...(exe.casa ? ['login', ...LOGIN_CODEX] : ['auth', 'login', cobranca === 'uso' ? '--console' : '--claudeai'])], {
+    if (current) return reject(new Failure('busy'));
+    const child = spawn(exe.command, [...exe.before, ...(exe.home ? ['login', ...CODEX_LOGIN] : ['auth', 'login', billing === 'usage' ? '--console' : '--claudeai'])], {
       cwd: os.tmpdir(),
-      env: ambiente(exe),
+      env: environment(exe),
       shell: false,
       windowsHide: true,
       stdio: 'ignore',
     });
-    let motivo: Falha | null = null;
-    const interromper = (falha: Falha) => {
-      motivo ??= falha;
-      matarArvore(filho);
+    let reason: Failure | null = null;
+    const interrupt = (failure: Failure) => {
+      reason ??= failure;
+      killTree(child);
     };
-    const relogio = setTimeout(() => interromper(new Falha('login', tr('O login passou de {n} minutos e foi encerrado. Tente de novo.', { n: MINUTOS }), iaDe(exe))), minutos * 60_000);
-    atual = { filho, cancelar: () => interromper(new Falha('cancelado')) };
-    const terminar = (falha: Falha | null) => {
-      clearTimeout(relogio);
-      if (atual?.filho === filho) atual = null;
-      if (falha) reject(falha);
+    const timer = setTimeout(() => interrupt(new Failure('login', `Sign-in took longer than ${MINUTES} minutes and was stopped. Try again.`, aiOf(exe))), minutes * 60_000);
+    current = { child, cancel: () => interrupt(new Failure('canceled')) };
+    const finish = (failure: Failure | null) => {
+      clearTimeout(timer);
+      if (current?.child === child) current = null;
+      if (failure) reject(failure);
       else resolve();
     };
-    filho.once('error', () => terminar(new Falha('login', exe.casa ? tr('O Windows não conseguiu iniciar o Codex.') : tr('O Windows não conseguiu iniciar o Claude Code.'), iaDe(exe))));
-    filho.once('exit', (codigo) => terminar(motivo ?? (codigo === 0 ? null : new Falha('login', undefined, iaDe(exe)))));
+    child.once('error', () => finish(new Failure('login', exe.home ? "Windows couldn't start Codex." : "Windows couldn't start Claude Code.", aiOf(exe))));
+    child.once('exit', (code) => finish(reason ?? (code === 0 ? null : new Failure('login', undefined, aiOf(exe)))));
   });
 }
 
-export function cancelarLogin(): void {
-  atual?.cancelar();
+export function cancelLogin(): void {
+  current?.cancel();
 }
 
-/** Usado ao fechar o app. */
-export function encerrarLogin(): void {
-  if (atual?.filho.pid) spawnSync(TASKKILL, ['/PID', String(atual.filho.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
+/** Used when closing the app. */
+export function endLogin(): void {
+  if (current?.child.pid) spawnSync(TASKKILL, ['/PID', String(current.child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
 }
 
-export function sair(exe: Executavel): Promise<void> {
+export function signOut(exe: Executable): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(exe.comando, [...exe.antes, ...(exe.casa ? ['logout', ...LOGIN_CODEX] : ['auth', 'logout'])], { cwd: os.tmpdir(), env: ambiente(exe), windowsHide: true, timeout: 20_000 }, (erro) => {
-      if (erro) reject(exe.casa ? new Falha('login', tr('O Codex não conseguiu sair da conta. Tente de novo.'), 'chatgpt') : new Falha('login', tr('O Claude Code não conseguiu sair da conta. Tente de novo ou rode "claude auth logout" no terminal.')));
+    execFile(exe.command, [...exe.before, ...(exe.home ? ['logout', ...CODEX_LOGIN] : ['auth', 'logout'])], { cwd: os.tmpdir(), env: environment(exe), windowsHide: true, timeout: 20_000 }, (error) => {
+      if (error) reject(exe.home ? new Failure('login', "Codex couldn't sign out. Try again.", 'chatgpt') : new Failure('login', 'Claude Code couldn\'t sign out. Try again, or run "claude auth logout" in a terminal.'));
       else resolve();
     });
   });

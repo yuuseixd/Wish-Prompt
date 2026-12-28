@@ -1,219 +1,273 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tr } from '../shared/lingua';
-import type { Conta, TipoErro } from '../shared/tipos';
-import type { Execucao, Executavel } from './claude';
-import { Falha } from './erros';
-import { abrirLeitor, type Ferramenta, type Leitor } from './leitor';
-import { rodar } from './processo';
-import { valida, type Schema } from './schema';
+import type { Account, ErrorKind } from '../shared/types';
+import type { Execution, Executable } from './claude';
+import { Failure } from './errors';
+import { openReader, type ToolCall, type FileReader } from './reader';
+import { run } from './process';
+import { isValid, type Schema } from './schema';
 
-export const MODELO_CODEX = 'gpt-6.3-astra';
-const VARIAVEL_DA_CHAVE = 'WISH_PROMPT_LEITOR';
+/** The first version with --no-subagents and --web-search, which help keep Codex read-only. */
+const MINIMUM_VERSION = '0.179.0';
+const KEY_VARIABLE = 'WISH_PROMPT_READER';
 
-const falha = (tipo: TipoErro, mensagem?: string) => new Falha(tipo, mensagem, 'chatgpt');
+const failure = (kind: ErrorKind, message?: string) => new Failure(kind, message, 'chatgpt');
 
-const PLATAFORMA = process.arch === 'arm64' ? ['codex-win32-arm64', 'aarch64-pc-windows-msvc'] : ['codex-win32-x64', 'x86_64-pc-windows-msvc'];
+const PLATFORM = process.arch === 'arm64' ? ['codex-win32-arm64', 'aarch64-pc-windows-msvc'] : ['codex-win32-x64', 'x86_64-pc-windows-msvc'];
 
-/** Aceita o instalador oficial e o npm. O codex.cmd do npm só passa por um terminal, então o app usa o .exe que vem dentro dele. */
-export function localizarCodex(casa: string, env: NodeJS.ProcessEnv = process.env): Executavel {
-  const valor = (nome: string) => Object.entries(env).find(([k]) => k.toUpperCase() === nome)?.[1] ?? '';
-  const pastas = valor('PATH').split(path.delimiter).map((p) => p.trim().replace(/^"|"$/g, '')).filter((p) => path.isAbsolute(p));
-  if (valor('LOCALAPPDATA')) pastas.push(path.join(valor('LOCALAPPDATA'), 'Programs', 'OpenAI', 'Codex', 'bin'));
-  if (valor('APPDATA')) pastas.push(path.join(valor('APPDATA'), 'npm'));
-  const [pacote, alvo] = PLATAFORMA as [string, string];
-  const doNpm = ['codex/node_modules/@openai', ''].map((meio) => path.join('node_modules', '@openai', meio, pacote, 'vendor', alvo, 'bin', 'codex.exe'));
-  const exe = pastas.flatMap((p) => ['codex.exe', ...doNpm].map((e) => path.join(p, e))).find((p) => fs.existsSync(p));
-  if (!exe) throw falha('nao_instalado');
-  fs.mkdirSync(casa, { recursive: true });
-  return { comando: exe, antes: [], casa };
+const readVersion = (output: string) => /\b\d+\.\d+\.\d+/.exec(output)?.[0] ?? null;
+const isBefore = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0;
+
+/** With more than one Codex on the PC, the one in the terminal may be the old one. In a tie, the PATH order wins. */
+const newest = (matches: string[], version: (exe: string) => string | null) =>
+  matches.map((exe) => ({ exe, version: version(exe) ?? '0' })).reduce((a, b) => (isBefore(a.version, b.version) ? b : a)).exe;
+
+const versions = new Map<string, string | null>();
+/** Asks again only when the file changes. */
+function cachedVersion(exe: string, home: string): string | null {
+  const key = `${exe}|${fs.statSync(exe).mtimeMs}`;
+  if (!versions.has(key)) {
+    let version: string | null = null;
+    try {
+      version = readVersion(execFileSync(exe, ['--version'], { cwd: os.tmpdir(), env: codexEnvironment(process.env, home), windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' }));
+    } catch {
+      // A Codex that does not open goes last.
+    }
+    versions.set(key, version);
+  }
+  return versions.get(key)!;
 }
 
-/** Tira chaves que cobrariam por uso e aponta para a pasta do app, onde não há instruções nem configuração pessoais. */
-export function ambienteCodex(env: NodeJS.ProcessEnv, casa: string): NodeJS.ProcessEnv {
-  const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(OPENAI_|CODEX_|AZURE_OPENAI)/i.test(k)));
-  // Com proxy configurado, a conversa com o leitor não pode sair do computador.
-  return { ...limpo, CODEX_HOME: casa, NO_PROXY: [env.NO_PROXY ?? env.no_proxy, '127.0.0.1'].filter(Boolean).join(',') };
+/** Accepts the official installer and npm. npm's codex.cmd only runs through a shell, so the app uses the .exe that comes inside it. */
+export function locateCodex(home: string, env: NodeJS.ProcessEnv = process.env, version = cachedVersion): Executable {
+  const value = (name: string) => Object.entries(env).find(([k]) => k.toUpperCase() === name)?.[1] ?? '';
+  const folders = value('PATH').split(path.delimiter).map((p) => p.trim().replace(/^"|"$/g, '')).filter((p) => path.isAbsolute(p));
+  if (value('LOCALAPPDATA')) folders.push(path.join(value('LOCALAPPDATA'), 'Programs', 'OpenAI', 'Codex', 'bin'));
+  if (value('APPDATA')) folders.push(path.join(value('APPDATA'), 'npm'));
+  const [packageData, target] = PLATFORM as [string, string];
+  const fromNpm = ['codex/node_modules/@openai', ''].map((middle) => path.join('node_modules', '@openai', middle, packageData, 'vendor', target, 'bin', 'codex.exe'));
+  const matches = [...new Set(folders.flatMap((p) => ['codex.exe', ...fromNpm].map((e) => path.join(p, e))))].filter((p) => fs.existsSync(p));
+  if (!matches.length) throw failure('not_installed');
+  fs.mkdirSync(home, { recursive: true });
+  const exe = matches.length === 1 ? matches[0]! : newest(matches, (p) => version(p, home));
+  return { command: exe, before: [], home };
 }
 
-const ajuste = (chave: string, valor: unknown) => ['-c', `${chave}=${JSON.stringify(valor)}`];
+/** Removes keys that would bill per use and points to the app folder, which has no personal instructions or settings. */
+export function codexEnvironment(env: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(OPENAI_|CODEX_|AZURE_OPENAI)/i.test(k)));
+  // With a proxy configured, the conversation with the reader must not leave the computer.
+  return { ...cleaned, CODEX_HOME: home, NO_PROXY: [env.NO_PROXY ?? env.no_proxy, '127.0.0.1'].filter(Boolean).join(',') };
+}
 
-/** O login fica no cofre do Windows, criptografado, e só com a conta do ChatGPT: chave de API não entra. */
-export const LOGIN_CODEX = [...ajuste('cli_auth_credentials_store', 'keyring'), ...ajuste('forced_login_method', 'chatgpt')];
+const setting = (key: string, value: unknown) => ['-c', `${key}=${JSON.stringify(value)}`];
 
-export const DESLIGADOS = [
+/** The sign-in is kept encrypted in Windows Credential Manager, and only with a ChatGPT account: API keys are not allowed. */
+export const CODEX_LOGIN = [...setting('cli_auth_credentials_store', 'keyring'), ...setting('forced_login_method', 'chatgpt')];
+
+export const TURNED_OFF = [
   'shell_tool', 'unified_exec', 'hooks', 'plugins', 'apps', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use', 'image_generation',
   'multi_agent', 'view_image', 'sleep_tool', 'tool_suggest', 'shell_snapshot', 'memories', 'remote_plugin', 'skill_mcp_dependency_install', 'goals',
 ];
 
-/** Sem telemetria nem instruções de fora. */
-export const SEM_RASTRO = [
-  ...ajuste('project_doc_max_bytes', 0),
-  ...ajuste('include_environment_context', false),
-  ...ajuste('skills.include_instructions', false),
-  ...ajuste('skills.bundled.enabled', false),
-  ...ajuste('analytics.enabled', false),
-  ...ajuste('feedback.enabled', false),
-  ...ajuste('otel.metrics_exporter', 'none'),
+/** No telemetry and no outside instructions. */
+export const NO_TRACE = [
+  ...setting('project_doc_max_bytes', 0),
+  ...setting('include_environment_context', false),
+  ...setting('skills.include_instructions', false),
+  ...setting('skills.bundled.enabled', false),
+  ...setting('analytics.enabled', false),
+  ...setting('feedback.enabled', false),
+  ...setting('otel.metrics_exporter', 'none'),
 ];
 
-export function argumentosCodex(o: { effort: string; esquema: string; instrucoes: string; catalogo: string; leitor?: Pick<Leitor, 'url'>; pasta: string }): string[] {
+export function codexArgs(o: { model: string; effort: string; outputSchema: string; instructions: string; catalog: string; reader?: Pick<FileReader, 'url'>; folder: string }): string[] {
   return [
     'exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--no-subagents',
     '--web-search', 'disabled', '--sandbox', 'read-only',
-    // Uma pasta vazia: o Codex não toca no projeto, que só chega pelo leitor do app.
-    '-C', o.pasta,
-    '--output-schema', o.esquema,
-    ...DESLIGADOS.flatMap((f) => ['--disable', f]),
-    '-m', MODELO_CODEX,
-    ...LOGIN_CODEX,
-    ...ajuste('model_reasoning_effort', o.effort),
-    ...ajuste('model_catalog_json', o.catalogo),
-    ...ajuste('model_instructions_file', o.instrucoes),
-    ...ajuste('approval_policy', 'never'),
-    ...SEM_RASTRO,
-    ...(o.leitor ? [
-      ...ajuste('mcp_servers.leitor.url', o.leitor.url),
-      ...ajuste('mcp_servers.leitor.bearer_token_env_var', VARIAVEL_DA_CHAVE),
-      ...ajuste('mcp_servers.leitor.required', true),
+    // An empty folder: Codex never touches the project, which only arrives through the app's reader.
+    '-C', o.folder,
+    '--output-schema', o.outputSchema,
+    ...TURNED_OFF.flatMap((f) => ['--disable', f]),
+    '-m', o.model,
+    ...CODEX_LOGIN,
+    ...setting('model_reasoning_effort', o.effort),
+    ...setting('model_catalog_json', o.catalog),
+    ...setting('model_instructions_file', o.instructions),
+    ...setting('approval_policy', 'never'),
+    ...NO_TRACE,
+    ...(o.reader ? [
+      ...setting('mcp_servers.reader.url', o.reader.url),
+      ...setting('mcp_servers.reader.bearer_token_env_var', KEY_VARIABLE),
+      ...setting('mcp_servers.reader.required', true),
     ] : []),
     '-',
   ];
 }
 
-/** Deixa só o modelo do app no catálogo do próprio Codex, sem terminal e sem edição de arquivos. */
-export function catalogoSeguro(bruto: string): object {
-  let modelo: Record<string, unknown> | undefined;
-  try {
-    modelo = (JSON.parse(bruto) as { models?: Record<string, unknown>[] }).models?.find((m) => m.slug === MODELO_CODEX);
-  } catch {
-    // Cai no aviso abaixo.
-  }
-  // Sem estes campos não dá para garantir que as ferramentas ficaram desligadas.
-  if (!modelo || !('apply_patch_tool_type' in modelo) || !('shell_type' in modelo)) {
-    throw falha('nao_instalado', tr('Esta versão do Codex não serve para o app. Atualize com o comando abaixo e clique em "Verificar de novo".'));
-  }
-  return { models: [{ ...modelo, apply_patch_tool_type: null, shell_type: 'disabled', experimental_supported_tools: [] }] };
+interface CodexModel {
+  slug: string;
+  display_name?: string;
+  visibility?: string;
+  priority?: number;
+  default_reasoning_level?: string;
+  supported_reasoning_levels?: { effort: string }[];
 }
 
-function perguntar(exe: Executavel, args: string[]): Promise<{ stdout: string; stderr: string }> {
+/** The model the person chose in Codex. With no choice, the first one Codex offers. Undefined: this version does not know it. */
+export function pickModel(raw: string, chosen?: string): CodexModel | undefined {
+  let models: CodexModel[] = [];
+  try {
+    models = (JSON.parse(raw) as { models?: CodexModel[] }).models ?? [];
+  } catch {
+    return undefined;
+  }
+  if (chosen) return models.find((m) => m.slug === chosen);
+  return models.filter((m) => m.visibility === 'list').sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity))[0];
+}
+
+/** Leaves only the model in use in Codex's own catalog, with no terminal and no file editing. */
+export const safeCatalog = (model: CodexModel): object => ({ models: [{ ...model, apply_patch_tool_type: null, shell_type: 'disabled', experimental_supported_tools: [] }] });
+
+/** Checks that this Codex will do, before spending any call. */
+async function checkCodex(exe: Executable): Promise<CodexModel> {
+  const [{ stdout: raw }, { stdout: about }] = await Promise.all([askQuestion(exe, ['debug', 'models', '--bundled']), askQuestion(exe, ['--version'])]);
+  const filePath = exe.command;
+  const version = readVersion(about);
+  if (!version) throw failure('other', `Codex didn't respond. An antivirus may be blocking this file: ${filePath}`);
+  const old = (message: string) => new Failure('outdated', message, 'chatgpt', /[\\/]node_modules[\\/]/.test(filePath) ? 'npm install -g @openai/codex@latest' : undefined);
+  if (isBefore(version, MINIMUM_VERSION)) throw old(`This PC has Codex ${version}, and the app needs ${MINIMUM_VERSION} or newer. Update it with the command below and click "Check again". It is at ${filePath}`);
+  const model = pickModel(raw, exe.model);
+  if (!model) throw old(`Codex ${version} doesn't have the model ${exe.model ?? '?'}, which is chosen in your Codex. Update it with the command below, or pick another with /model in Codex, and click "Check again".`);
+  // Without these fields there is no guarantee that the tools were turned off.
+  if (!('apply_patch_tool_type' in model) || !('shell_type' in model)) throw failure('other', `Codex ${version} changed its format, and the app can no longer limit what it does. Update Wish Prompt.`);
+  return model;
+}
+
+/** Not every model accepts every level. */
+const acceptedEffort = ({ supported_reasoning_levels: levels, default_reasoning_level: fallback }: CodexModel, request: string) =>
+  !levels || !fallback || levels.some((n) => n.effort === request) ? request : fallback;
+
+function askQuestion(exe: Executable, args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(exe.comando, [...exe.antes, ...args], { cwd: os.tmpdir(), env: ambienteCodex(process.env, exe.casa!), windowsHide: true, timeout: 20_000, maxBuffer: 32_000_000 }, (_erro, stdout, stderr) => resolve({ stdout, stderr }));
+    execFile(exe.command, [...exe.before, ...args], { cwd: os.tmpdir(), env: codexEnvironment(process.env, exe.home!), windowsHide: true, timeout: 20_000, maxBuffer: 32_000_000 }, (_error, stdout, stderr) => resolve({ stdout, stderr }));
   });
 }
 
-/** O Codex só diz se há login e de que tipo. Não informa o plano. */
-export async function verificarCodex(exe: Executavel): Promise<Conta> {
-  const { stdout, stderr } = await perguntar(exe, ['login', 'status', ...LOGIN_CODEX]);
-  const estado = `${stdout}\n${stderr}`;
-  if (/logged in using chatgpt/i.test(estado)) return { ia: 'chatgpt', cobranca: 'assinatura', plano: null };
-  if (/not logged in|logged in using|api key/i.test(estado)) throw falha('sem_login');
-  throw falha('outro', tr('O Codex não informou o estado do login. Atualize o Codex e tente de novo.'));
+/** Codex only says whether someone is signed in and how. It doesn't report the plan. */
+export async function verifyCodex(exe: Executable): Promise<Account> {
+  const [{ stdout, stderr }, model] = await Promise.all([askQuestion(exe, ['login', 'status', ...CODEX_LOGIN]), checkCodex(exe)]);
+  const state = `${stdout}\n${stderr}`;
+  if (/logged in using chatgpt/i.test(state)) return { ai: 'chatgpt', billing: 'subscription', plan: null, model: model.display_name ?? model.slug };
+  if (/not logged in|logged in using|api key/i.test(state)) throw failure('signed_out');
+  throw failure('other', "Codex didn't report whether you are signed in. Update Codex and try again.");
 }
 
-/** A OpenAI só aceita formato em que todo campo é obrigatório. O que era opcional passa a aceitar null. */
-export function esquemaEstrito(s: Schema): Schema {
+/** OpenAI only accepts a format where every field is required. What was optional now accepts null. */
+export function strictSchema(s: Schema): Schema {
   if (Array.isArray(s.type) && s.properties) {
-    return { anyOf: [esquemaEstrito({ ...s, type: s.type.find((t) => t !== 'null') }), { type: 'null' }] };
+    return { anyOf: [strictSchema({ ...s, type: s.type.find((t) => t !== 'null') }), { type: 'null' }] };
   }
-  const estrito = { ...s };
-  if (s.items) estrito.items = esquemaEstrito(s.items);
+  const strict = { ...s };
+  if (s.items) strict.items = strictSchema(s.items);
   if (s.properties) {
-    estrito.properties = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, esquemaEstrito(v)]));
-    estrito.required = Object.keys(s.properties);
-    estrito.additionalProperties = false;
+    strict.properties = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, strictSchema(v)]));
+    strict.required = Object.keys(s.properties);
+    strict.additionalProperties = false;
   }
-  return estrito;
+  return strict;
 }
 
-interface Evento {
+interface HookEvent {
   type?: string;
   message?: string;
   error?: { message?: string };
   item?: { type?: string; text?: string; server?: string; tool?: string };
 }
 
-export function classificarCodex(texto: string): Falha {
-  if (/usage limit|usage_limit|rate.?limit|insufficient_quota|status:? 429/i.test(texto)) {
-    const informado = /try again (?:at|in) ([^\n."]{1,60})/i.exec(texto)?.[1]?.trim();
-    return falha('limite', informado ? tr('Horário de renovação informado pelo ChatGPT: {informado}. Seu pedido continua aqui.', { informado }) : undefined);
+export function classifyCodex(text: string): Failure {
+  if (/usage limit|usage_limit|rate.?limit|insufficient_quota|status:? 429/i.test(text)) {
+    const reported = /try again (?:at|in) ([^\n."]{1,60})/i.exec(text)?.[1]?.trim();
+    return failure('limit', reported ? `Reset time reported by ChatGPT: ${reported}. Your request is still here.` : undefined);
   }
-  if (/not logged in|sign in again|access token|\b401\b/i.test(texto)) return falha('sem_login');
-  if (/at capacity|overloaded|not supported when using|model_not_found|does not exist|\b(404|5\d\d)\b/i.test(texto)) return falha('modelo');
-  if (/network|error sending request|dns|connect|stream disconnected|timed out/i.test(texto)) return falha('rede');
-  const resumo = texto.replace(/\s+/g, ' ').trim().slice(0, 200);
-  return falha('outro', resumo ? tr('O Codex respondeu: {resumo}', { resumo }) : tr('O Codex fechou sem responder. Tente de novo.'));
+  if (/not logged in|sign in again|access token|\b401\b/i.test(text)) return failure('signed_out');
+  if (/at capacity|overloaded|not supported when using|model_not_found|does not exist|\b(404|5\d\d)\b/i.test(text)) return failure('model');
+  if (/network|error sending request|dns|connect|stream disconnected|timed out/i.test(text)) return failure('network');
+  const summary = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return failure('other', summary ? `Codex replied: ${summary}` : 'Codex closed without replying. Try again.');
 }
 
-/** Terminal, edição de arquivo e busca na web têm outros tipos. */
-const PERMITIDOS = ['agent_message', 'reasoning', 'todo_list', 'error'];
-const permitido = ({ type = '', tool = '', server }: NonNullable<Evento['item']>) =>
-  // "exec" e "wait" são o JavaScript isolado do Codex, sem disco nem rede. É por ele que o leitor é chamado.
-  PERMITIDOS.includes(type) || (type === 'tool_call' && ['exec', 'wait'].includes(tool)) || (type === 'mcp_tool_call' && server === 'leitor');
+/** Shell, file editing and web search have other types. */
+const ALLOWED = ['agent_message', 'reasoning', 'todo_list', 'error'];
+const allowed = ({ type = '', tool = '', server }: NonNullable<HookEvent['item']>) =>
+  // "exec" and "wait" are Codex's isolated JavaScript, with no disk or network. The reader is called through it.
+  ALLOWED.includes(type) || (type === 'tool_call' && ['exec', 'wait'].includes(tool)) || (type === 'mcp_tool_call' && server === 'reader');
 
-const COMO_LER = `
-ARQUIVOS DO PROJETO
-O projeto não está na sua pasta atual. Consulte os arquivos dele só com as ferramentas do servidor leitor, usando
-caminhos relativos à raiz do projeto. Arquivo com senha ou chave é negado; não tente por outro caminho.
+const HOW_TO_READ = `
+PROJECT FILES
+The project is not in your current folder. Read its files only with the tools of the reader server, using
+paths relative to the project root. A file with a password or key is denied; do not try another route.
 `;
 
-export async function executarCodex(o: Execucao): Promise<unknown> {
-  const casa = o.exe.casa!;
-  const temporaria = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wish-prompt-'));
-  let leitor: Leitor | undefined;
+export async function runCodex(o: Execution): Promise<unknown> {
+  const home = o.exe.home!;
+  const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wish-prompt-'));
+  let reader: FileReader | undefined;
   try {
-    const guardar = async (nome: string, conteudo: string) => {
-      const arquivo = path.join(temporaria, nome);
-      await fs.promises.writeFile(arquivo, conteudo, 'utf8');
-      return arquivo;
+    const keep = async (name: string, content: string) => {
+      const file = path.join(temporary, name);
+      await fs.promises.writeFile(file, content, 'utf8');
+      return file;
     };
-    const vazia = path.join(temporaria, 'vazia');
-    await fs.promises.mkdir(vazia);
-    const catalogo = await guardar('catalogo.json', JSON.stringify(catalogoSeguro((await perguntar(o.exe, ['debug', 'models', '--bundled'])).stdout)));
-    const ferramentas: Ferramenta[] = o.ferramentas === 'Read' ? ['ler'] : ['ler', 'listar', 'procurar'];
-    // Sem projeto, não há leitor: o Codex fica sem nada para abrir.
-    if (o.pasta !== null) leitor = await abrirLeitor(o.pasta, ferramentas);
-    const args = argumentosCodex({
-      effort: o.effort,
-      esquema: await guardar('esquema.json', JSON.stringify(esquemaEstrito(o.schema as Schema))),
-      instrucoes: await guardar('instrucoes.md', `${o.instrucoes}\n${leitor ? COMO_LER : ''}`),
-      catalogo, leitor, pasta: vazia,
+    const empty = path.join(temporary, 'empty');
+    await fs.promises.mkdir(empty);
+    const model = await checkCodex(o.exe);
+    const catalog = await keep('catalog.json', JSON.stringify(safeCatalog(model)));
+    const allowedTools: ToolCall[] = o.allowedTools === 'Read' ? ['read'] : ['read', 'list', 'search'];
+    // Without a project there is no reader: Codex has nothing to open.
+    if (o.folder !== null) reader = await openReader(o.folder, allowedTools);
+    const args = codexArgs({
+      model: model.slug,
+      effort: acceptedEffort(model, o.effort),
+      outputSchema: await keep('schema.json', JSON.stringify(strictSchema(o.schema as Schema))),
+      instructions: await keep('instructions.md', `${o.instructions}\n${reader ? HOW_TO_READ : ''}`),
+      catalog, reader, folder: empty,
     });
-    let resposta = '';
-    let erro = '';
-    let completo = false;
-    return await rodar<Evento>({
-      comando: o.exe.comando,
-      args: [...o.exe.antes, ...args],
-      cwd: vazia,
-      env: { ...ambienteCodex(process.env, casa), ...(leitor && { [VARIAVEL_DA_CHAVE]: leitor.chave }) },
-      entrada: o.entrada,
-      minutos: o.minutos,
-      sinal: o.sinal,
-      tratar(e, interromper) {
-        if (e.item && !permitido(e.item)) interromper(falha('outro', tr('O Codex tentou usar uma ferramenta que o app não permite, e foi encerrado. Atualize o app antes de tentar de novo.')));
-        else if (e.type === 'item.completed' && e.item?.type === 'agent_message') resposta = e.item.text ?? '';
-        else if (e.type === 'turn.completed') completo = true;
-        else if (e.type === 'turn.failed') erro = e.error?.message ?? erro;
-        else if (e.type === 'error') erro = e.message ?? erro;
+    let answer = '';
+    let error = '';
+    let complete = false;
+    return await run<HookEvent>({
+      command: o.exe.command,
+      args: [...o.exe.before, ...args],
+      cwd: empty,
+      env: { ...codexEnvironment(process.env, home), ...(reader && { [KEY_VARIABLE]: reader.key }) },
+      input: o.input,
+      minutes: o.minutes,
+      signal: o.signal,
+      handle(e, interrupt) {
+        if (e.item && !allowed(e.item)) interrupt(failure('other', "Codex tried to use a tool the app doesn't allow, so it was stopped. Update the app before trying again."));
+        else if (e.type === 'item.completed' && e.item?.type === 'agent_message') answer = e.item.text ?? '';
+        else if (e.type === 'turn.completed') complete = true;
+        else if (e.type === 'turn.failed') error = e.error?.message ?? error;
+        else if (e.type === 'error') error = e.message ?? error;
       },
-      concluir(codigo, stderr) {
-        if (!completo || codigo !== 0) throw classificarCodex(erro || stderr);
-        let dados: unknown = null;
+      conclude(code, stderr) {
+        if (!complete || code !== 0) throw classifyCodex(error || stderr);
+        let data: unknown = null;
         try {
-          dados = JSON.parse(resposta);
+          data = JSON.parse(answer);
         } catch {
-          // Cai na validação abaixo.
+          // Falls through to the validation below.
         }
-        if (!valida(o.schema, dados)) throw falha('resposta_invalida');
-        return dados;
+        if (!isValid(o.schema, data)) throw failure('invalid_answer');
+        return data;
       },
-      naoAbriu: (sumiu) => (sumiu ? falha('nao_instalado') : falha('outro', tr('O Windows não conseguiu iniciar o Codex.'))),
+      notOpened: (disappeared) => (disappeared ? failure('not_installed') : failure('other', "Windows couldn't start Codex.")),
     });
   } finally {
-    leitor?.fechar();
-    await fs.promises.rm(temporaria, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    reader?.close();
+    await fs.promises.rm(temporary, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   }
 }

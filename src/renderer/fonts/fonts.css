@@ -1,0 +1,3 @@
+/* OFL license, in *-LICENSE.txt. Latin alphabet only; the rest falls back to the Windows font. */
+@font-face { font-family: 'Schibsted Grotesk'; font-weight: 400 900; font-display: block; src: url('./schibsted-grotesk.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; font-display: block; src: url('./jetbrains-mono.woff2') format('woff2'); }

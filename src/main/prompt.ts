@@ -1,170 +1,167 @@
-import geracaoMd from '../../resources/geracao.md?raw';
-import { tr, type Lingua } from '../shared/lingua';
-import { itensDe, linguaDe, textoDe, valorDe, type TipoItem } from '../shared/confirmacao';
-import { IDIOMAS, type Entrega, type Fato, type Geracao, type Idioma, type Interpretacao, type LinguaDoPedido, type Pergunta, type Rascunho } from '../shared/tipos';
-import { Falha } from './erros';
-import { caminhoNoProjeto } from './imagens';
+import generationMd from '../../resources/generation.md?raw';
+import { itemsOf, languageOf, textOf, valueFor, type ItemKind } from '../shared/confirmation';
+import { PROMPT_LANGUAGES, type Deliverable, type Fact, type Generation, type PromptLanguage, type Interpretation, type RequestLanguage, type Question, type Draft } from '../shared/types';
+import { Failure } from './errors';
+import { pathInProject } from './images';
 
-const tag = (nome: string, conteudo: string) => (conteudo ? `<${nome}>\n${conteudo}\n</${nome}>\n` : '');
+const tag = (name: string, content: string) => (content ? `<${name}>\n${content}\n</${name}>\n` : '');
 
-export function entradaInterpretacao(contexto: string, pedido: string, escolha: Entrega[] = []): string {
-  return [tag('contexto_do_projeto', contexto), tag('tipos_escolhidos', escolha.join(', ')), tag('pedido_original', pedido)].filter(Boolean).join('\n');
+export function interpretationInput(context: string, request: string, choice: Deliverable[] = []): string {
+  return [tag('project_context', context), tag('chosen_types', choice.join(', ')), tag('original_request', request)].filter(Boolean).join('\n');
 }
 
-/** Leva só decisões tomadas. O que foi recusado vai à parte, como proibido. */
-export function entradaGeracao(contexto: string, r: Rascunho): string {
-  const itens = itensDe(r).map((i) => ({ ...i, texto: textoDe(r, i), valor: valorDe(r, i) }));
-  const aceitos = (tipo: TipoItem) => itens.filter((i) => i.tipo === tipo && i.valor).map((i) => `[${i.id}] ${i.valor}`).join('\n');
+/** Carries only decisions already made. What was refused goes separately, as forbidden. */
+export function generationInput(context: string, r: Draft): string {
+  const items = itemsOf(r).map((i) => ({ ...i, text: textOf(r, i), value: valueFor(r, i) }));
+  const accepted = (kind: ItemKind) => items.filter((i) => i.kind === kind && i.value).map((i) => `[${i.id}] ${i.value}`).join('\n');
   return [
-    tag('contexto_do_projeto', contexto),
-    tag('fatos_do_projeto', (r.fatos ?? []).map((f) => `[${f.id}] ${f.texto} (${f.arquivo})`).join('\n')),
-    tag('arquivos_relevantes', (r.interpretacao?.arquivos_relevantes ?? []).join('\n')),
-    tag('pedido_original', r.pedido),
-    tag('respostas', itens.filter((i) => i.tipo === 'pergunta').map((i) => `[${i.id}] ${i.texto}\nResposta: ${i.valor}`).join('\n')),
-    tag('premissas_confirmadas', aceitos('premissa')),
-    tag('ajustes_incluidos', aceitos('ajuste')),
-    tag('itens_proibidos', itens.filter((i) => i.valor === '').map((i) => `- ${i.texto}`).join('\n')),
+    tag('project_context', context),
+    tag('project_facts', (r.facts ?? []).map((f) => `[${f.id}] ${f.text} (${f.file})`).join('\n')),
+    tag('relevant_files', (r.interpretation?.relevant_files ?? []).join('\n')),
+    tag('original_request', r.request),
+    tag('answers', items.filter((i) => i.kind === 'question').map((i) => `[${i.id}] ${i.text}
+Answer: ${i.value}`).join('\n')),
+    tag('confirmed_assumptions', accepted('assumption')),
+    tag('included_suggestions', accepted('suggestion')),
+    tag('forbidden_items', items.filter((i) => i.value === '').map((i) => `- ${i.text}`).join('\n')),
   ].filter(Boolean).join('\n');
 }
 
-/** Just Prompt: a pessoa começou sem projeto, e as duas etapas não podem supor que existe um. */
-export const SEM_PROJETO_NA_LEITURA = `
-SEM PROJETO
-A pessoa preferiu começar sem abrir um projeto. Esta seção vale acima das outras.
-- Não há pasta, arquivo nem contexto para consultar. Trabalhe só com o pedido_original.
-- Devolva fatos e arquivos_relevantes vazios.
-- Não escreva sobre arquivo, comando, tecnologia ou regra que a pessoa não citou. Se
-  uma dessas coisas muda o resultado, pergunte.
-- Quem recebe o prompt pode ser qualquer IA. Pergunte qual só se isso mudar o texto.
-- Não avise que falta um projeto: foi uma escolha.
+/** Just Prompt: the person started without a project, and neither step may assume there is one. */
+export const NO_PROJECT_READING = `
+NO PROJECT
+The person chose to start without opening a project. This section overrides the others.
+- There is no folder, file or context to look at. Work only from original_request.
+- Return facts and relevant_files empty.
+- Do not write about a file, command, technology or rule the person did not mention. If
+  one of those changes the result, ask.
+- Any AI may receive the prompt. Ask which one only if that changes the text.
+- Do not warn that a project is missing: it was a choice.
 `;
-const SEM_PROJETO_NA_ESCRITA = `
-SEM PROJETO
-A pessoa preferiu começar sem abrir um projeto. Esta seção vale acima das outras.
-- Não existe contexto, fato nem arquivo de projeto. "contexto" não vale como origem.
-- Não cite arquivo, comando ou tecnologia que não esteja no pedido nem nas respostas.
-- destino é "agente" só quando o prompt for para um agente de código. No resto, "externo".
-- Devolva imagens vazia.
+const NO_PROJECT_WRITING = `
+NO PROJECT
+The person chose to start without opening a project. This section overrides the others.
+- There is no project context, fact or file. "context" is not a valid origin.
+- Do not mention a file, command or technology that is not in the request or the answers.
+- destination is "agent" only when the prompt is for a coding agent. Otherwise, "external".
+- Return images empty.
 `;
 
-/** Em português as instruções ficam como foram avaliadas. Nas outras línguas, dizem em qual a pessoa lê. */
-export const comLingua = (instrucoes: string, qual: Lingua, regra: string) => (qual === 'pt-BR' ? instrucoes : `${instrucoes}\nIDIOMA DA PESSOA\nA pessoa lê o app em ${IDIOMAS[qual]}. Escreva em ${IDIOMAS[qual]} ${regra}\n`);
+const VISUAL = `In the image or video part, do not explain a project rule, the reason for a decision or
+how something works, even if it is in the sources: whoever generates it may put the
+explanation in the result. This overrides what the other sections say about reasons and
+rules. What the person answered or approved always goes in, as a description of the
+result. If the recipient is an agent in the project, add only the tool, the files and
+the steps it will use.`;
 
-const VISUAL = `Na parte de imagem ou vídeo, não explique regra do projeto, motivo de uma decisão nem
-como algo funciona, mesmo que esteja nas fontes: quem gera pode pôr a explicação no
-resultado. Isso vale acima do que as outras seções dizem sobre motivos e regras. O que
-a pessoa respondeu ou aprovou entra sempre, como descrição do resultado. Se quem
-recebe for um agente do projeto, acrescente só a ferramenta, os arquivos e as etapas
-que ele vai usar.`;
-
-/** Filtro por tipo de entrega: quantos fatos seguem e o que o prompt pode levar. */
-const FILTROS: Record<Entrega, { fatos: number; nome: string; regra: string }> = {
-  codigo: { fatos: 4, nome: 'código', regra: 'Do projeto, leve só o que evita um erro. Não descreva o que quem recebe percebe ao abrir o arquivo citado.' },
-  imagem: { fatos: 3, nome: 'imagem', regra: 'Escreva só o que deve aparecer nela: assunto, composição, estilo, cores, luz, medidas e textos exatos.' },
-  video: { fatos: 4, nome: 'vídeo', regra: 'Escreva só o que se vê e se ouve: cenas em ordem, ação, câmera, estilo, duração, formato, som e textos exatos.' },
-  documento: { fatos: 4, nome: 'documento', regra: 'Do projeto, leve o que já está decidido, os valores a comparar e o modelo a seguir. Não descreva como o código funciona por dentro, a não ser que isso mude uma decisão do documento.' },
-  outro: { fatos: 3, nome: 'outro resultado', regra: 'Do projeto, leve só o que muda o resultado pedido.' },
+/** Filter by deliverable type: how many facts go along and what the prompt may carry. */
+const FILTERS: Record<Deliverable, { facts: number; name: string; rule: string }> = {
+  code: { facts: 4, name: 'code', rule: 'From the project, include only what prevents a mistake. Do not describe what the recipient will notice on opening the file you mention.' },
+  image: { facts: 3, name: 'image', rule: 'Write only what should appear in it: subject, composition, style, colors, light, measurements and exact texts.' },
+  video: { facts: 4, name: 'video', rule: 'Write only what is seen and heard: scenes in order, action, camera, style, duration, format, sound and exact texts.' },
+  document: { facts: 4, name: 'document', rule: 'From the project, include what is already decided, the values to compare and the model to follow. Do not describe how the code works inside, unless that changes a decision in the document.' },
+  other: { facts: 3, name: 'other result', rule: 'From the project, include only what changes the requested result.' },
 };
-const MAX_FATOS = 6;
+const MAX_FACTS = 6;
 
-function regrasDaEntrega(entregas: Entrega[], escolhida: boolean): string {
-  if (!entregas.length) return '';
+function deliverableRules(deliverables: Deliverable[], chosen: boolean): string {
+  if (!deliverables.length) return '';
   return [
-    'TIPO DE ENTREGA',
-    ...entregas.map((e) => `- ${FILTROS[e].nome}: ${FILTROS[e].regra}`),
-    ...(entregas.length > 1 ? ['São entregas diferentes do mesmo pedido. Cada uma segue só a regra dela. Separe no prompt o que é de cada uma, com um título, e diga uma vez só o que vale para todas.'] : []),
-    ...(entregas.some((e) => e === 'imagem' || e === 'video') ? [VISUAL] : []),
-    escolhida ? 'A pessoa escolheu o tipo na tela. Não acrescente nem troque.' : 'Se as respostas mudaram o que vai ser entregue, siga as respostas.',
+    'TYPE OF DELIVERABLE',
+    ...deliverables.map((e) => `- ${FILTERS[e].name}: ${FILTERS[e].rule}`),
+    ...(deliverables.length > 1 ? ['These are different deliverables of the same request. Each one follows only its own rule. In the prompt, separate what belongs to each one under a heading, and say only once what applies to all of them.'] : []),
+    ...(deliverables.some((e) => e === 'image' || e === 'video') ? [VISUAL] : []),
+    chosen ? 'The person chose the type on the screen. Do not add or replace any.' : 'If the answers changed what will be delivered, follow the answers.',
   ].join('\n') + '\n\n';
 }
 
-export function instrucoesGeracao(idioma: Idioma, qual: LinguaDoPedido, entregas: Entrega[] = [], escolhida = false, semProjeto = false): string {
-  const tipo = regrasDaEntrega(entregas, escolhida);
-  const ajustes = idioma === qual
-    ? 'O app coloca o texto aprovado.'
-    : `Traduza o texto aprovado para ${IDIOMAS[idioma]}, sem acrescentar, tirar nem suavizar nada. Se já estiver nesse idioma, copie sem mudar.`;
-  return geracaoMd.replace('{{TIPO}}', tipo).replaceAll('{{IDIOMA}}', IDIOMAS[idioma]).replaceAll('{{AJUSTES}}', ajustes).replaceAll('{{LINGUA}}', qual === 'outra' ? 'língua igual à do pedido_original' : IDIOMAS[qual]) + (semProjeto ? SEM_PROJETO_NA_ESCRITA : '');
+export function generationInstructions(promptLanguage: PromptLanguage, which: RequestLanguage, deliverables: Deliverable[] = [], chosen = false, withoutProject = false): string {
+  const kind = deliverableRules(deliverables, chosen);
+  const suggestions = promptLanguage === which
+    ? 'The app inserts the approved text.'
+    : `Translate the approved text into ${PROMPT_LANGUAGES[promptLanguage]}, without adding, removing or softening anything. If it is already in that language, copy it unchanged.`;
+  return generationMd.replace('{{TYPE}}', kind).replaceAll('{{PROMPT_LANGUAGE}}', PROMPT_LANGUAGES[promptLanguage]).replaceAll('{{SUGGESTIONS}}', suggestions).replaceAll('{{PERSON_LANGUAGE}}', which === 'other' ? 'the same language as original_request' : PROMPT_LANGUAGES[which]) + (withoutProject ? NO_PROJECT_WRITING : '');
 }
 
-function normalizarPergunta(p: Pergunta, id: string): Pergunta {
-  // O app acrescenta "Outra". Se a IA também mandar, fica só a do app.
-  const semOutra = p.opcoes.filter((o) => !/^(outr[ao]|other|otr[ao]|autre|andere|altr[ao])\.?$/i.test(o.trim()));
-  const opcoes = semOutra.length >= 2 ? semOutra : p.opcoes;
-  return { ...p, id, opcoes, recomendada: opcoes.indexOf(p.opcoes[p.recomendada] ?? '') };
+function normalizeQuestion(p: Question, id: string): Question {
+  // The app adds "Other". If the AI sends one too, only the app's stays.
+  const withoutOther = p.choices.filter((o) => !/^(outr[ao]|other|otr[ao]|autre|andere|altr[ao])\.?$/i.test(o.trim()));
+  const choices = withoutOther.length >= 2 ? withoutOther : p.choices;
+  return { ...p, id, choices, recommendedOption: choices.indexOf(p.choices[p.recommendedOption] ?? '') };
 }
 
-/** Troca os ids da IA por ids do app, sem repetição, e tira caminhos que não existem no projeto. */
-export function normalizarInterpretacao(pasta: string, i: Interpretacao): Interpretacao {
+/** Replaces the AI's ids with the app's own, without repeats, and drops paths that don't exist in the project. */
+export function normalizeInterpretation(folder: string, i: Interpretation): Interpretation {
   return {
     ...i,
-    perguntas: i.perguntas.map((p, n) => normalizarPergunta(p, `p${n + 1}`)),
-    premissas: i.premissas.map((p, n) => ({ ...p, id: `s${n + 1}` })),
-    ajustes: i.ajustes.map((a, n) => ({ ...a, id: `a${n + 1}` })),
-    arquivos_relevantes: i.arquivos_relevantes.filter((c) => caminhoNoProjeto(pasta, c) !== null),
+    questions: i.questions.map((p, n) => normalizeQuestion(p, `q${n + 1}`)),
+    assumptions: i.assumptions.map((p, n) => ({ ...p, id: `a${n + 1}` })),
+    suggestions: i.suggestions.map((a, n) => ({ ...a, id: `s${n + 1}` })),
+    relevant_files: i.relevant_files.filter((c) => pathInProject(folder, c) !== null),
   };
 }
 
-/** Fato sem arquivo que exista no projeto fica de fora: não dá para saber de onde ele veio. */
-export function normalizarFatos(pasta: string, fatos: Omit<Fato, 'id'>[], entregas: Entrega[]): Fato[] {
-  const limite = Math.min(MAX_FATOS, entregas.reduce((s, e) => s + FILTROS[e].fatos, 0));
-  return fatos
-    .map((f) => ({ texto: f.texto.trim(), arquivo: caminhoNoProjeto(pasta, f.arquivo.trim().replace(/:\d+([-,:]\d+)*$/, ''))?.replaceAll('\\', '/') }))
-    .filter((f): f is Omit<Fato, 'id'> => !!f.texto && !!f.arquivo)
-    .slice(0, limite)
+/** A fact without a file that exists in the project stays out: there's no telling where it came from. */
+export function normalizeFacts(folder: string, facts: Omit<Fact, 'id'>[], deliverables: Deliverable[]): Fact[] {
+  const limit = Math.min(MAX_FACTS, deliverables.reduce((s, e) => s + FILTERS[e].facts, 0));
+  return facts
+    .map((f) => ({ text: f.text.trim(), file: pathInProject(folder, f.file.trim().replace(/:\d+([-,:]\d+)*$/, ''))?.replaceAll('\\', '/') }))
+    .filter((f): f is Omit<Fact, 'id'> => !!f.text && !!f.file)
+    .slice(0, limit)
     .map((f, n) => ({ id: `f${n + 1}`, ...f }));
 }
 
-export const normalizarExtra = (p: Pergunta): Pergunta => normalizarPergunta(p, 'x1');
+export const normalizeExtra = (p: Question): Question => normalizeQuestion(p, 'x1');
 
-const igualar = (t: string) => t.toLowerCase().replace(/[\s.;:,"'`]+/g, ' ').trim();
+const simplify = (t: string) => t.toLowerCase().replace(/[\s.;:,"'`]+/g, ' ').trim();
 
-const marcador = (linha = '') => /^\s*(?:([-*•])|\d+[.)])\s/.exec(linha)?.[0].trim().replace(/\d+/, '1') ?? null;
+const bullet = (line = '') => /^\s*(?:([-*•])|\d+[.)])\s/.exec(line)?.[0].trim().replace(/\d+/, '1') ?? null;
 
-/** Um parágrafo por parte. Itens seguidos da mesma lista ficam juntos, sem linha em branco no meio. */
-function juntar(textos: string[]): string {
-  return textos.reduce((tudo, texto) => {
-    const anterior = marcador(tudo.split('\n').at(-1));
-    return `${tudo}${anterior && anterior === marcador(texto.split('\n')[0]) ? '\n' : '\n\n'}${texto}`;
+/** One paragraph per part. Consecutive items of the same list stay together, without a blank line between them. */
+function joinText(texts: string[]): string {
+  return texts.reduce((all, text) => {
+    const previous = bullet(all.split('\n').at(-1));
+    return `${all}${previous && previous === bullet(text.split('\n')[0]) ? '\n' : '\n\n'}${text}`;
   });
 }
 
 /**
- * Monta o prompt só com partes que têm origem aprovada. Quando o prompt sai na língua em que a pessoa decidiu,
- * o texto dos ajustes vem do rascunho, nunca da IA. Nos outros idiomas ele é a tradução da IA para o texto aprovado.
+ * Builds the prompt only from parts with an approved origin. When the prompt comes out in the language the person decided in,
+ * the text of the suggestions comes from the draft, never from the AI. In other languages it's the AI's translation of the approved text.
  */
-export function montarPrompt(r: Rascunho, partes: Geracao['partes'], idioma: Idioma, semProjeto = false): string {
-  const traduzido = idioma !== linguaDe(r);
-  const itens = itensDe(r);
-  const ajustes = new Map(itens.filter((i) => i.tipo === 'ajuste' && valorDe(r, i)).map((i) => [i.id, valorDe(r, i)!]));
-  const origens = new Set(['pedido', ...(semProjeto ? [] : ['contexto']), ...(r.fatos ?? []).map((f) => f.id), ...itens.filter((i) => valorDe(r, i)).map((i) => i.id)]);
-  const proibidos = itens.filter((i) => valorDe(r, i) === '').map((i) => igualar(textoDe(r, i))).filter(Boolean);
-  const usados = new Set<string>();
-  const textos: string[] = [];
+export function buildPrompt(r: Draft, parts: Generation['parts'], promptLanguage: PromptLanguage, withoutProject = false): string {
+  const translated = promptLanguage !== languageOf(r);
+  const items = itemsOf(r);
+  const suggestions = new Map(items.filter((i) => i.kind === 'suggestion' && valueFor(r, i)).map((i) => [i.id, valueFor(r, i)!]));
+  const origins = new Set(['request', ...(withoutProject ? [] : ['context']), ...(r.facts ?? []).map((f) => f.id), ...items.filter((i) => valueFor(r, i)).map((i) => i.id)]);
+  const forbidden = items.filter((i) => valueFor(r, i) === '').map((i) => simplify(textOf(r, i))).filter(Boolean);
+  const used = new Set<string>();
+  const texts: string[] = [];
 
-  for (const parte of partes) {
-    if (!parte.origens.length || parte.origens.some((o) => !origens.has(o))) throw new Falha('sem_origem');
-    const ajuste = parte.origens.find((o) => ajustes.has(o));
-    if (ajuste) {
-      // Misturado com outra origem, não dá para garantir o texto aprovado.
-      if (parte.origens.some((o) => o !== ajuste)) throw new Falha('sem_origem');
-      const texto = traduzido ? parte.texto.trim() : ajustes.get(ajuste)!;
-      if (!texto) continue;
-      if (!usados.has(ajuste)) textos.push(texto);
-      usados.add(ajuste);
+  for (const part of parts) {
+    if (!part.origins.length || part.origins.some((o) => !origins.has(o))) throw new Failure('no_origin');
+    const suggestion = part.origins.find((o) => suggestions.has(o));
+    if (suggestion) {
+      // Mixed with another origin, the approved text can't be guaranteed.
+      if (part.origins.some((o) => o !== suggestion)) throw new Failure('no_origin');
+      const text = translated ? part.text.trim() : suggestions.get(suggestion)!;
+      if (!text) continue;
+      if (!used.has(suggestion)) texts.push(text);
+      used.add(suggestion);
       continue;
     }
-    const texto = parte.texto.trim();
-    if (proibidos.some((p) => igualar(texto).includes(p))) {
-      throw new Falha('sem_origem', tr('A IA usou um item que você recusou. Suas respostas continuam aqui; gere de novo.'));
+    const text = part.text.trim();
+    if (forbidden.some((p) => simplify(text).includes(p))) {
+      throw new Failure('no_origin', 'The AI used something you left out. Your answers are still here; generate again.');
     }
-    if (texto) textos.push(texto);
+    if (text) texts.push(text);
   }
-  // Ajuste aprovado que a IA esqueceu entra no fim. Sem a tradução dele, o prompt ficaria incompleto.
-  for (const [id, texto] of ajustes) {
-    if (usados.has(id)) continue;
-    if (traduzido) throw new Falha('sem_origem', tr('A IA deixou de fora um ajuste que você aprovou. Suas respostas continuam aqui; gere de novo.'));
-    textos.push(texto);
+  // An approved suggestion the AI forgot goes at the end. Without its translation, the prompt would be incomplete.
+  for (const [id, text] of suggestions) {
+    if (used.has(id)) continue;
+    if (translated) throw new Failure('no_origin', 'The AI left out a suggestion you approved. Your answers are still here; generate again.');
+    texts.push(text);
   }
-  if (!textos.length) throw new Falha('resposta_invalida');
-  return juntar(textos);
+  if (!texts.length) throw new Failure('invalid_answer');
+  return joinText(texts);
 }

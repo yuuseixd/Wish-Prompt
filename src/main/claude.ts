@@ -2,65 +2,69 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lingua, tr } from '../shared/lingua';
-import type { Conta } from '../shared/tipos';
-import { Falha } from './erros';
-import { rodar } from './processo';
-import { valida } from './schema';
-import { LEITURA_NEGADA } from './sensiveis';
+import { LOCALE } from '../shared/text';
+import type { Account } from '../shared/types';
+import { Failure } from './errors';
+import { claudeModelName } from './model';
+import { run } from './process';
+import { isValid } from './schema';
+import { READ_DENIED } from './sensitive';
 
-export const MODELO = 'claude-opus-5-6';
+/** With no choice from the person, Claude Code uses the account's default model. */
+export const DEFAULT_MODEL = 'default';
 
-/** Nos testes, `antes` aponta para o script que simula o Claude Code. */
-export interface Executavel {
-  comando: string;
-  antes: string[];
-  /** A pessoa aceitou pagar por uso. Sem isto, chave de API é recusada, para não cobrar por engano quem tem assinatura. */
-  aceitaUso?: boolean;
-  /** Quando é o Codex: pasta só do app, com o login do ChatGPT separado do que a pessoa usa em outros programas. */
-  casa?: string;
+/** In tests, `prefixArgs` points to the script that simulates Claude Code. */
+export interface Executable {
+  command: string;
+  before: string[];
+  /** What the person chose in Claude Code or Codex. Missing: the default of each one. */
+  model?: string;
+  /** The person agreed to pay as they go. Without this, an API key is refused, so nobody with a subscription is billed by mistake. */
+  acceptsUsage?: boolean;
+  /** When it is Codex: a folder just for the app, with the ChatGPT sign-in kept apart from the one used in other programs. */
+  home?: string;
 }
 
-export function localizarClaude(env: NodeJS.ProcessEnv = process.env, casa = os.homedir()): Executavel {
-  const valorPath = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1] ?? '';
-  const pastas = valorPath.split(path.delimiter).map((p) => p.trim().replace(/^"|"$/g, '')).filter((p) => path.isAbsolute(p));
-  pastas.push(path.join(casa, '.local', 'bin'));
-  const exe = pastas.map((p) => path.join(p, 'claude.exe')).find((p) => fs.existsSync(p));
-  if (exe) return { comando: exe, antes: [] };
-  if (pastas.some((p) => fs.existsSync(path.join(p, 'claude.cmd')))) {
-    throw new Falha(
-      'nao_instalado',
-      tr('O Claude Code deste PC foi instalado pelo npm (claude.cmd), que o app não consegue iniciar com segurança. Instale a versão para Windows com o comando abaixo e clique em "Verificar de novo".'),
+export function locateClaude(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): Executable {
+  const pathValue = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1] ?? '';
+  const folders = pathValue.split(path.delimiter).map((p) => p.trim().replace(/^"|"$/g, '')).filter((p) => path.isAbsolute(p));
+  folders.push(path.join(home, '.local', 'bin'));
+  const exe = folders.map((p) => path.join(p, 'claude.exe')).find((p) => fs.existsSync(p));
+  if (exe) return { command: exe, before: [] };
+  if (folders.some((p) => fs.existsSync(path.join(p, 'claude.cmd')))) {
+    throw new Failure(
+      'not_installed',
+      'Claude Code was installed through npm on this PC (claude.cmd), and the app can\'t start that version safely. Install the Windows version with the command below and click "Check again".',
     );
   }
-  throw new Falha('nao_instalado');
+  throw new Failure('not_installed');
 }
 
-/** Tira credenciais que venceriam a assinatura e variáveis herdadas de outra sessão do Claude Code. */
-export function limparAmbiente(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+/** Removes credentials that would override the subscription and variables inherited from another Claude Code session. */
+export function cleanEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(env).filter(([k]) => /^CLAUDE_CONFIG_DIR$/i.test(k) || !/^(ANTHROPIC_|CLAUDE)/i.test(k)),
   );
 }
 
-// Regras de Read também valem para Grep e Glob. Regras Grep(...) são ignoradas pelo Claude Code.
-export function montarArgumentos(o: { effort: string; schema: object; arquivoInstrucoes: string; ferramentas: string }): string[] {
+// Read rules also apply to Grep and Glob. Claude Code ignores Grep(...) rules.
+export function buildArgs(o: { model?: string; effort: string; schema: object; instructionsFile: string; allowedTools: string }): string[] {
   return [
     '-p',
-    '--model', MODELO,
+    '--model', o.model ?? DEFAULT_MODEL,
     '--effort', o.effort,
     '--safe-mode',
     '--restricted',
     '--strict-mcp-config',
-    '--tools', o.ferramentas,
+    '--tools', o.allowedTools,
     '--permission-mode', 'dontAsk',
     '--permission-prompts', 'none',
     '--no-session-persistence',
-    // stream-json, e não json: mostra qual credencial foi usada e avisa das repetições na hora.
+    // stream-json rather than json: it shows which credential was used and reports retries right away.
     '--output-format', 'stream-json', '--verbose',
     '--json-schema', JSON.stringify(o.schema),
-    '--append-system-prompt-file', o.arquivoInstrucoes,
-    '--disallowedTools', 'mcp__*', ...LEITURA_NEGADA.map((p) => `Read(${p})`),
+    '--append-system-prompt-file', o.instructionsFile,
+    '--disallowedTools', 'mcp__*', ...READ_DENIED.map((p) => `Read(${p})`),
   ];
 }
 
@@ -70,7 +74,7 @@ interface Status {
   subscriptionType?: string | null;
 }
 
-function lerStatus(stdout: string): Status | null {
+function readStatus(stdout: string): Status | null {
   try {
     return JSON.parse(stdout) as Status | null;
   } catch {
@@ -78,27 +82,28 @@ function lerStatus(stdout: string): Status | null {
   }
 }
 
-/** O status também traz e-mail e organização. O app só lê a forma de login e o plano. */
-export function verificarLogin(exe: Executavel, env: NodeJS.ProcessEnv = process.env): Promise<Conta> {
+/** The status also carries email and organization. The app only reads the sign-in method and the plan. */
+export function verifyLogin(exe: Executable, env: NodeJS.ProcessEnv = process.env): Promise<Account> {
+  const model = exe.model ? claudeModelName(exe.model) : null;
   return new Promise((resolve, reject) => {
     execFile(
-      exe.comando,
-      [...exe.antes, 'auth', 'status'],
-      { cwd: os.tmpdir(), env: limparAmbiente(env), windowsHide: true, timeout: 20_000 },
-      // Sem login o código de saída é 1, mas o JSON vem mesmo assim.
-      (_erro, stdout) => {
-        const status = lerStatus(stdout);
-        if (!status) reject(new Falha('outro', tr('O Claude Code não informou o estado do login. Rode "claude auth status" no terminal para ver o motivo.')));
-        else if (!status.loggedIn) reject(new Falha('sem_login'));
-        else if (status.authMethod === 'claude.ai') resolve({ cobranca: 'assinatura', plano: status.subscriptionType ?? null });
-        else if (exe.aceitaUso) resolve({ cobranca: 'uso', plano: null });
-        else reject(new Falha('chave_api'));
+      exe.command,
+      [...exe.before, 'auth', 'status'],
+      { cwd: os.tmpdir(), env: cleanEnvironment(env), windowsHide: true, timeout: 20_000 },
+      // When signed out the exit code is 1, but the JSON still comes.
+      (_error, stdout) => {
+        const status = readStatus(stdout);
+        if (!status) reject(new Failure('other', 'Claude Code didn\'t report whether you are signed in. Run "claude auth status" in a terminal to see why.'));
+        else if (!status.loggedIn) reject(new Failure('signed_out'));
+        else if (status.authMethod === 'claude.ai') resolve({ billing: 'subscription', plan: status.subscriptionType ?? null, model });
+        else if (exe.acceptsUsage) resolve({ billing: 'usage', plan: null, model });
+        else reject(new Failure('api_key'));
       },
     );
   });
 }
 
-interface Evento {
+interface HookEvent {
   type?: string;
   subtype?: string;
   apiKeySource?: string;
@@ -115,93 +120,101 @@ interface Evento {
   structured_output?: unknown;
 }
 
-function falhaLimite(renovaEm: number | undefined, texto: string): Falha {
-  if (renovaEm) {
-    const quando = new Intl.DateTimeFormat(lingua(), { weekday: 'long', day: '2-digit', month: lingua() === 'en' ? 'short' : '2-digit', hour: '2-digit', minute: '2-digit' });
-    return new Falha('limite', tr('O limite renova em {quando}. Seu pedido continua aqui.', { quando: quando.format(renovaEm * 1000) }));
+function limitFailure(resetsOn: number | undefined, text: string): Failure {
+  if (resetsOn) {
+    const when = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return new Failure('limit', `Your limit resets on ${when.format(resetsOn * 1000)}. Your request is still here.`);
   }
-  const informado = /resets\s+([^\n·]+)/i.exec(texto)?.[1]?.trim();
-  return new Falha('limite', informado ? tr('Horário de renovação informado pelo Claude: {informado}. Seu pedido continua aqui.', { informado }) : undefined);
+  const reported = /resets\s+([^\n·]+)/i.exec(text)?.[1]?.trim();
+  return new Failure('limit', reported ? `Reset time reported by Claude: ${reported}. Your request is still here.` : undefined);
 }
 
-/** Traduz a falha do Claude Code para um erro da tela. `subtype` é ignorado: vem "success" mesmo com erro. */
-function classificar(categoria: string | undefined, status: number | null | undefined, texto: string, renovaEm?: number): Falha {
-  if (renovaEm || categoria === 'rate_limit' || status === 429 || /hit your .*limit/i.test(texto)) return falhaLimite(renovaEm, texto);
-  if (categoria === 'authentication_failed' || categoria === 'oauth_org_not_allowed' || status === 401 || /not logged in|login expired|run \/login/i.test(texto)) {
-    return new Falha('sem_login');
+/** Turns a Claude Code failure into an error for the screen. `subtype` is ignored: it says "success" even on error. */
+function classify(category: string | undefined, status: number | null | undefined, text: string, resetsOn?: number): Failure {
+  if (resetsOn || category === 'rate_limit' || status === 429 || /hit your .*limit/i.test(text)) return limitFailure(resetsOn, text);
+  if (category === 'authentication_failed' || category === 'oauth_org_not_allowed' || status === 401 || /not logged in|login expired|run \/login/i.test(text)) {
+    return new Failure('signed_out');
   }
-  if (['model_not_found', 'overloaded', 'server_error'].includes(categoria ?? '') || status === 404 || (status ?? 0) >= 500 || /selected model|overloaded/i.test(texto)) {
-    return new Falha('modelo');
+  if (/does not support this model/i.test(text)) return new Failure('outdated');
+  if (['model_not_found', 'overloaded', 'server_error'].includes(category ?? '') || status === 404 || (status ?? 0) >= 500 || /selected model|overloaded/i.test(text)) {
+    return new Failure('model');
   }
-  if (/unable to connect|connection error|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT/i.test(texto)) return new Falha('rede');
-  const resumo = texto.replace(/\s+/g, ' ').trim().slice(0, 200);
-  return new Falha('outro', resumo ? tr('O Claude Code respondeu: {resumo}', { resumo }) : tr('O Claude Code fechou sem responder. Tente de novo.'));
+  if (/unable to connect|connection error|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT/i.test(text)) return new Failure('network');
+  const summary = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return new Failure('other', summary ? `Claude Code replied: ${summary}` : 'Claude Code closed without replying. Try again.');
 }
 
-export interface Execucao {
-  exe: Executavel;
-  /** Null quando não há projeto: a IA abre em uma pasta vazia. */
-  pasta: string | null;
-  instrucoes: string;
-  entrada: string;
+/** One name may carry the date or the context size, and the other may not. */
+const sameModel = (a: string, b: string) => {
+  const [x, y] = [a, b].map((m) => m.replace(/\[.*$|-\d{8}$/g, ''));
+  return x === y;
+};
+
+export interface Execution {
+  exe: Executable;
+  /** Null when there is no project: the AI opens in an empty folder. */
+  folder: string | null;
+  instructions: string;
+  input: string;
   schema: object;
   effort: string;
-  /** Só ferramentas de leitura: Read, Glob e Grep. Vazio desliga todas. */
-  ferramentas: string;
-  minutos: number;
-  sinal: AbortSignal;
+  /** Read-only tools: Read, Glob and Grep. Empty turns all of them off. */
+  allowedTools: string;
+  minutes: number;
+  signal: AbortSignal;
 }
 
-export async function executarClaude(o: Execucao): Promise<unknown> {
-  const temporaria = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wish-prompt-'));
+export async function runClaude(o: Execution): Promise<unknown> {
+  const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wish-prompt-'));
   try {
-    const arquivoInstrucoes = path.join(temporaria, 'instrucoes.md');
-    await fs.promises.writeFile(arquivoInstrucoes, o.instrucoes, 'utf8');
-    const vazia = path.join(temporaria, 'vazia');
-    await fs.promises.mkdir(vazia);
-    return await conversar(o, o.pasta ?? vazia, montarArgumentos({ effort: o.effort, schema: o.schema, arquivoInstrucoes, ferramentas: o.ferramentas }));
+    const instructionsFile = path.join(temporary, 'instructions.md');
+    await fs.promises.writeFile(instructionsFile, o.instructions, 'utf8');
+    const empty = path.join(temporary, 'empty');
+    await fs.promises.mkdir(empty);
+    return await converse(o, o.folder ?? empty, buildArgs({ model: o.exe.model, effort: o.effort, schema: o.schema, instructionsFile, allowedTools: o.allowedTools }));
   } finally {
-    await fs.promises.rm(temporaria, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    await fs.promises.rm(temporary, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   }
 }
 
-function conversar(o: Execucao, pasta: string, argumentos: string[]): Promise<unknown> {
-  let final: Evento | null = null;
-  let categoria: string | undefined;
-  let renovaEm: number | undefined;
-  return rodar<Evento>({
-    comando: o.exe.comando,
-    args: [...o.exe.antes, ...argumentos],
-    cwd: pasta,
-    env: limparAmbiente(process.env),
-    entrada: o.entrada,
-    minutos: o.minutos,
-    sinal: o.sinal,
-    tratar(e, interromper) {
+function converse(o: Execution, folder: string, args: string[]): Promise<unknown> {
+  let final: HookEvent | null = null;
+  let category: string | undefined;
+  let resetsOn: number | undefined;
+  let model = '';
+  return run<HookEvent>({
+    command: o.exe.command,
+    args: [...o.exe.before, ...args],
+    cwd: folder,
+    env: cleanEnvironment(process.env),
+    input: o.input,
+    minutes: o.minutes,
+    signal: o.signal,
+    handle(e, interrupt) {
       if (e.type === 'system' && e.subtype === 'init') {
-        if (e.apiKeySource !== 'none' && !o.exe.aceitaUso) interromper(new Falha('chave_api'));
-        else if (e.model !== MODELO) interromper(new Falha('modelo'));
+        if (e.apiKeySource !== 'none' && !o.exe.acceptsUsage) interrupt(new Failure('api_key'));
+        model = e.model ?? '';
       } else if (e.type === 'system' && e.subtype === 'api_retry') {
-        // O Claude Code repete até 10 vezes, por mais de um minuto. O que não se resolve sozinho para antes.
-        const tentativa = e.attempt ?? 0;
-        if (e.usage_limit) interromper(falhaLimite(e.usage_limit.resets_at, ''));
-        else if (tentativa >= 2 && (e.error === 'authentication_failed' || e.error_status === 401)) interromper(new Falha('sem_login'));
-        else if (tentativa >= 4 && e.error_status === null) interromper(new Falha('rede'));
+        // Claude Code retries up to 10 times, for more than a minute. Whatever can't fix itself stops early.
+        const attempt = e.attempt ?? 0;
+        if (e.usage_limit) interrupt(limitFailure(e.usage_limit.resets_at, ''));
+        else if (attempt >= 2 && (e.error === 'authentication_failed' || e.error_status === 401)) interrupt(new Failure('signed_out'));
+        else if (attempt >= 4 && e.error_status === null) interrupt(new Failure('network'));
       } else if (e.type === 'rate_limit_event') {
-        renovaEm = e.rate_limit_info?.status === 'rejected' ? e.rate_limit_info.resetsAt : undefined;
+        resetsOn = e.rate_limit_info?.status === 'rejected' ? e.rate_limit_info.resetsAt : undefined;
       } else if (e.type === 'assistant') {
-        if (e.error) categoria = e.error;
-        const modelo = e.message?.model;
-        if (modelo && modelo !== '<synthetic>' && modelo !== MODELO) interromper(new Falha('modelo'));
+        if (e.error) category = e.error;
+        const usedModel = e.message?.model;
+        if (usedModel && usedModel !== '<synthetic>' && !sameModel(usedModel, model)) interrupt(new Failure('model'));
       } else if (e.type === 'result') {
         final = e;
       }
     },
-    concluir(codigo, stderr) {
-      if (!final || final.is_error !== false || codigo !== 0) throw classificar(categoria, final?.api_error_status, final?.result ?? stderr, renovaEm);
-      if (!valida(o.schema, final.structured_output ?? null)) throw new Falha('resposta_invalida');
+    conclude(code, stderr) {
+      if (!final || final.is_error !== false || code !== 0) throw classify(category, final?.api_error_status, final?.result ?? stderr, resetsOn);
+      if (!isValid(o.schema, final.structured_output ?? null)) throw new Failure('invalid_answer');
       return final.structured_output;
     },
-    naoAbriu: (sumiu) => (sumiu ? new Falha('nao_instalado') : new Falha('outro', tr('O Windows não conseguiu iniciar o Claude Code.'))),
+    notOpened: (disappeared) => (disappeared ? new Failure('not_installed') : new Failure('other', "Windows couldn't start Claude Code.")),
   });
 }

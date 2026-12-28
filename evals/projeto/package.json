@@ -1,9 +1,0 @@
-{
-  "name": "loja-do-bairro",
-  "type": "module",
-  "scripts": {
-    "start": "node src/servidor.js",
-    "test": "node --test testes/estoque.teste.js"
-  },
-  "dependencies": { "better-sqlite3": "^12.0.0", "express": "^5.0.0" }
-}

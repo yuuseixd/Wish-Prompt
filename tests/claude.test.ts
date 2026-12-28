@@ -2,74 +2,76 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { limparAmbiente, localizarClaude, montarArgumentos, verificarLogin } from '../src/main/claude';
-import { erroDe, executar, falso, pastaTemporaria, geracao } from './apoio';
+import { cleanEnvironment, locateClaude, buildArgs, verifyLogin } from '../src/main/claude';
+import { errorFrom, runWith, fake, tempFolder, generation } from './support';
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe('comando', () => {
-  it('limita as ferramentas à leitura e protege arquivos sensíveis', () => {
-    const args = montarArgumentos({ effort: 'medium', schema: { type: 'object' }, arquivoInstrucoes: 'C:\\a b\\i.md', ferramentas: 'Read,Glob,Grep' });
-    const valor = (opcao: string) => args[args.indexOf(opcao) + 1];
-    expect(valor('--model')).toBe('claude-opus-5-6');
-    expect(valor('--tools')).toBe('Read,Glob,Grep');
-    expect(valor('--permission-mode')).toBe('dontAsk');
+describe('command', () => {
+  it('limits the tools to reading and protects sensitive files', () => {
+    const args = buildArgs({ model: 'opus', effort: 'medium', schema: { type: 'object' }, instructionsFile: 'C:\\a b\\i.md', allowedTools: 'Read,Glob,Grep' });
+    const value = (option: string) => args[args.indexOf(option) + 1];
+    expect(value('--model')).toBe('opus');
+    expect(value('--tools')).toBe('Read,Glob,Grep');
+    expect(value('--permission-mode')).toBe('dontAsk');
     expect(args).toEqual(expect.arrayContaining(['--safe-mode', '--restricted', '--strict-mcp-config', '--no-session-persistence']));
     expect(args.slice(args.indexOf('--disallowedTools') + 1)).toEqual(expect.arrayContaining(['mcp__*', 'Read(.env)', 'Read(.env.*)', 'Read(*.pem)']));
     expect(args).not.toContain('--bare');
   });
 
-  it('remove chaves e variáveis de outra sessão, sem perder o resto', () => {
-    const env = limparAmbiente({ ANTHROPIC_API_KEY: 'x', anthropic_auth_token: 'x', ANTHROPIC_BASE_URL: 'x', CLAUDECODE: '1', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CONFIG_DIR: 'c', Path: 'p', HTTPS_PROXY: 'h' });
+  it('removes keys and variables from another session without losing the rest', () => {
+    const env = cleanEnvironment({ ANTHROPIC_API_KEY: 'x', anthropic_auth_token: 'x', ANTHROPIC_BASE_URL: 'x', CLAUDECODE: '1', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CONFIG_DIR: 'c', Path: 'p', HTTPS_PROXY: 'h' });
     expect(env).toEqual({ CLAUDE_CONFIG_DIR: 'c', Path: 'p', HTTPS_PROXY: 'h' });
   });
 
-  it('entrega o pedido por stdin sem alterar, em pasta com caracteres especiais', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', 'chave-falsa');
-    const pasta = pastaTemporaria();
-    const entrada = 'ação "aspas" \'simples\' `crase` %PATH% $env:X & | > ^ 🙂\nlinha 2';
-    await expect(executar('ok', { pasta, entrada })).resolves.toEqual(geracao);
-    const chamada = JSON.parse(fs.readFileSync(path.join(pasta, 'chamada.json'), 'utf8'));
-    expect(chamada.entrada).toBe(entrada);
-    expect(chamada.args.join(' ')).not.toContain('aspas');
-    expect(chamada.textoInstrucoes).toBe('instruções com ação');
-    expect(chamada.env).not.toContain('ANTHROPIC_API_KEY');
-    expect(fs.existsSync(path.dirname(chamada.instrucoes))).toBe(false);
+  it('delivers the request through stdin unchanged, in a folder with special characters', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'fake-key');
+    const folder = tempFolder();
+    const input = 'café "quotes" \'single\' `backtick` %PATH% $env:X & | > ^ 🙂\nline 2';
+    await expect(runWith('ok', { folder, input })).resolves.toEqual(generation);
+    const call = JSON.parse(fs.readFileSync(path.join(folder, 'call.json'), 'utf8'));
+    expect(call.input).toBe(input);
+    expect(call.args.join(' ')).not.toContain('quotes');
+    expect(call.args[call.args.indexOf('--model') + 1]).toBe('default');
+    expect(call.instructionsText).toBe('instructions with café');
+    expect(call.env).not.toContain('ANTHROPIC_API_KEY');
+    expect(fs.existsSync(path.dirname(call.instructions))).toBe(false);
   });
 });
 
-describe('localizar', () => {
-  it('acha o claude.exe no PATH e no local padrão', () => {
-    const casa = pastaTemporaria();
-    const bin = path.join(casa, '.local', 'bin');
+describe('locate', () => {
+  it('finds claude.exe in the PATH and in the default location', () => {
+    const home = tempFolder();
+    const bin = path.join(home, '.local', 'bin');
     fs.mkdirSync(bin, { recursive: true });
     fs.writeFileSync(path.join(bin, 'claude.exe'), '');
-    expect(localizarClaude({}, casa).comando).toBe(path.join(bin, 'claude.exe'));
-    expect(localizarClaude({ Path: `"${bin}"` }, os.tmpdir()).comando).toBe(path.join(bin, 'claude.exe'));
+    expect(locateClaude({}, home).command).toBe(path.join(bin, 'claude.exe'));
+    expect(locateClaude({ Path: `"${bin}"` }, os.tmpdir()).command).toBe(path.join(bin, 'claude.exe'));
   });
 
-  it('explica quando só existe o claude.cmd e quando não existe nada', async () => {
-    const pasta = pastaTemporaria();
-    expect((await erroDe(() => localizarClaude({ PATH: pasta }, pasta))).tipo).toBe('nao_instalado');
-    fs.writeFileSync(path.join(pasta, 'claude.cmd'), '');
-    const erro = await erroDe(() => localizarClaude({ PATH: pasta }, pasta));
-    expect(erro).toMatchObject({ tipo: 'nao_instalado', mensagem: expect.stringContaining('claude.cmd') });
+  it('explains when there is only claude.cmd and when there is nothing', async () => {
+    const folder = tempFolder();
+    expect((await errorFrom(() => locateClaude({ PATH: folder }, folder))).kind).toBe('not_installed');
+    fs.writeFileSync(path.join(folder, 'claude.cmd'), '');
+    const error = await errorFrom(() => locateClaude({ PATH: folder }, folder));
+    expect(error).toMatchObject({ kind: 'not_installed', message: expect.stringContaining('claude.cmd') });
   });
 });
 
 describe('login', () => {
-  it.each([['chave', 'chave_api'], ['deslogado', 'sem_login'], ['ilegivel', 'outro']])('%s vira o erro %s', async (cenario, tipo) => {
-    vi.stubEnv('FALSO_CENARIO', cenario);
-    expect((await erroDe(() => verificarLogin(falso))).tipo).toBe(tipo);
+  it.each([['key', 'api_key'], ['signedOut', 'signed_out'], ['unreadable', 'other']])('%s becomes the error %s', async (scenario, kind) => {
+    vi.stubEnv('FAKE_SCENARIO', scenario);
+    expect((await errorFrom(() => verifyLogin(fake))).kind).toBe(kind);
   });
 
-  it('aceita a assinatura e só lê a forma de login e o plano', async () => {
-    vi.stubEnv('FALSO_CENARIO', 'ok');
-    await expect(verificarLogin(falso)).resolves.toEqual({ cobranca: 'assinatura', plano: 'pro' });
+  it('accepts the subscription and reads only the sign-in type and the plan', async () => {
+    vi.stubEnv('FAKE_SCENARIO', 'ok');
+    await expect(verifyLogin(fake)).resolves.toEqual({ billing: 'subscription', plan: 'pro', model: null });
+    await expect(verifyLogin({ ...fake, model: 'claude-opus-5-6' })).resolves.toMatchObject({ model: 'Opus 5.6' });
   });
 
-  it('aceita chave de API só depois do ok da pessoa', async () => {
-    vi.stubEnv('FALSO_CENARIO', 'chave');
-    await expect(verificarLogin({ ...falso, aceitaUso: true })).resolves.toEqual({ cobranca: 'uso', plano: null });
+  it('accepts an API key only after the person agrees', async () => {
+    vi.stubEnv('FAKE_SCENARIO', 'key');
+    await expect(verifyLogin({ ...fake, acceptsUsage: true })).resolves.toEqual({ billing: 'usage', plan: null, model: null });
   });
 });

@@ -1,0 +1,13 @@
+[
+  { "id": "double-order", "kind": "small", "request": "the place order button sometimes creates two orders, fix that", "suggestions": "include" },
+  { "id": "shipping-80", "kind": "small", "request": "an order of exactly 80 dollars should get free shipping too", "suggestions": "refuse" },
+  { "id": "price-format", "kind": "small", "request": "the price shows up like $4.5, i want $4.50", "suggestions": "refuse" },
+  { "id": "slow-search", "kind": "medium", "request": "the search calls the server on every letter i type and sometimes shows old results, improve that", "suggestions": "include" },
+  { "id": "my-orders", "kind": "medium", "request": "i want a page where customers see their orders, with date, total and whether it was paid", "suggestions": "include" },
+  { "id": "coupon", "kind": "medium", "request": "add a discount coupon to the cart, like CORNER10 gives 10%", "suggestions": "include" },
+  { "id": "vague-look", "kind": "vague", "request": "make the store prettier and more modern", "suggestions": "include" },
+  { "id": "vague-robust", "kind": "vague", "request": "orders are giving some errors, make it more robust", "suggestions": "include" },
+  { "id": "dictation", "kind": "dictation", "request": "ok so it's like this i want when the person uh clicks the product twice like it doesn't put two in the list it increases the quantity right and then in the total down there it also shows the the shipping no wait the shipping only shows if there is any it has to show free when it's free and the the bounce thing on the search leave that alone for now", "suggestions": "include" },
+  { "id": "password", "kind": "sensitive", "request": "the passwords use sha256, switch to a safe way without locking out people who already have an account", "suggestions": "include" },
+  { "id": "external-image", "kind": "external", "request": "i want a prompt to drop into gemini and generate an instagram banner for the store, about the free shipping", "suggestions": "include" }
+]

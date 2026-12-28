@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["understanding", "questions", "assumptions", "suggestions", "notices", "relevant_files"],
+  "properties": {
+    "understanding": { "type": "string" },
+    "questions": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "choices", "recommendedOption", "reason"],
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "choices": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string" } },
+          "recommendedOption": { "type": "integer", "description": "Position of the choice in choices, starting at 0" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "suggestions": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "prompt_text", "reason", "recommended", "risk"],
+        "properties": {
+          "id": { "type": "string" },
+          "prompt_text": { "type": "string" },
+          "reason": { "type": "string" },
+          "recommended": { "type": "boolean" },
+          "risk": { "type": ["string", "null"], "description": "What happens if it is refused. Only for safety or an irreversible action; otherwise null" }
+        }
+      }
+    },
+    "notices": { "type": "array", "items": { "type": "string" } },
+    "relevant_files": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -20,7 +20,7 @@ It is a Windows desktop app. You type or dictate what you want in your own words
 
 ## How it works
 
-1. **Choose a project folder, or pick Just Prompt.** With a project, the app reads it once and saves a summary in `.wish-prompt/CONTEXTO.md`, which you can correct. With Just Prompt, there is no project: the app works only with what you write or say.
+1. **Choose a project folder, or pick Just Prompt.** With a project, the app reads it once and saves a summary in `.wish-prompt/CONTEXT.md`, which you can correct. With Just Prompt, there is no project: the app works only with what you write or say.
 2. **Say what you want.** Write it however it comes to mind.
 3. **Decide what is missing.** The app shows what it understood, then asks questions, lists its assumptions and suggests additions. Nothing is preselected, and nothing goes into the prompt without your answer.
 4. **Copy the prompt.** Every part comes from your request, your answers or your project, if you opened one. Anything you left out stays out.
@@ -32,6 +32,7 @@ It also:
 - writes the prompt in English, Portuguese, Spanish, French, German or Italian, whatever language you write your request in
 - attaches the project images that the prompt mentions
 - warns you when the project has changed since it was analyzed
+- lets you rename a project in the app, with a right-click, without touching its folder
 - keeps a history of requests and versions, per project
 
 The interface is in English.
@@ -41,7 +42,9 @@ The interface is in English.
 - Windows 10 or 11, 64-bit
 - One of these, or both:
   - [Claude Code](https://code.claude.com/docs/en/setup) for Windows, with a Claude subscription or an Anthropic Console account
-  - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it
+  - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it. Version 0.179.0 or newer (`codex --version`); to update, run the installer again or `npm install -g @openai/codex@latest`
+
+The app uses the model you chose in Claude Code or Codex. To change it, use `/model` there. **Claude account** and **ChatGPT account** show the current one.
 
 ## Install
 
@@ -66,7 +69,7 @@ Then the app downloads the new installer, about 110 MB, while you keep working. 
 
 In-app updates start with version 0.19.0. If you have an older version, update once with one of the options below.
 
-Your settings, projects and history are kept, because they live outside the program folder. What changed in each version is on the [Releases page](https://github.com/yuuseixd/Wish-Prompt/releases).
+Your settings, projects and history are kept, because they live outside the program folder. When a version changes how they are saved, the app converts them by itself. What changed in each version is on the [Releases page](https://github.com/yuuseixd/Wish-Prompt/releases).
 
 ### Update from the terminal
 
@@ -106,7 +109,7 @@ npm run dev
 To build the installer, which ends up in `dist/`:
 
 ```bash
-npm run instalador
+npm run installer
 ```
 
 ## Voice input (optional)
@@ -121,18 +124,18 @@ Dictation shows the words as you speak and follows the AI you chose. With Claude
 - You sign in on Anthropic's or OpenAI's website. Claude Code keeps the Claude credential, and Codex keeps the ChatGPT one in Windows Credential Manager. The app never sees, stores or forwards your password, sign-in link or code.
 - Your requests and the project excerpts needed to answer them are sent to the AI you chose, through your own account, and they use your plan's limits.
 - `.env` files, keys and certificates are off limits. Claude Code is told not to read them. Codex has no access to your project at all: it can only ask the app for a file, and the app refuses those.
-- The ChatGPT sign-in belongs to this app only. Your personal Codex settings and instructions are not used or changed.
+- The ChatGPT sign-in belongs to this app only. From your personal Codex settings it reads only the model name, and it changes nothing there.
 - Requests, answers and history stay on your computer. The app has no server and collects no usage data. To look for updates, it asks GitHub for the latest version and sends nothing about you or your projects.
 
 ## Tests
 
 ```bash
-npm run tipos       # type checking
+npm run typecheck   # type checking
 npm test            # unit tests
-npm run test:tela   # opens the real app with Claude Code and Codex simulated
+npm run test:ui     # opens the real app with Claude Code and Codex simulated
 ```
 
-None of these commands call an AI or use your plan. The code and its comments are in Portuguese.
+None of these commands call an AI or use your plan.
 
 ## Support
 

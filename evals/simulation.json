@@ -1,0 +1,29 @@
+{
+  "output": {
+    "deliverable_types": ["code"],
+    "facts": [{ "text": "The server starts on port 3000.", "file": "src/server.js" }],
+    "understanding": "u",
+    "questions": [{ "id": "q", "text": "Which one?", "choices": ["A", "B"], "recommendedOption": 1, "reason": "r" }],
+    "assumptions": [{ "id": "a", "text": "Assumption." }],
+    "suggestions": [{ "id": "s", "prompt_text": "Test with two clicks.", "reason": "r", "recommended": true, "risk": null }],
+    "notices": [],
+    "relevant_files": ["src/server.js"]
+  },
+  "generation": {
+    "destination": "agent",
+    "title": "T",
+    "parts": [{ "text": "Do it.", "origins": ["request", "q1"] }],
+    "terms_used": [],
+    "suggested_effort": "low",
+    "images": []
+  },
+  "suggestions": true,
+  "judge": {
+    "fidelity": { "score": 5, "reason": "r" },
+    "specificity": { "score": 4, "reason": "r" },
+    "proportion": { "score": 5, "reason": "r" },
+    "verifiability": { "score": 3, "reason": "r" },
+    "clarity": { "score": 4, "reason": "r" },
+    "problem": null
+  }
+}

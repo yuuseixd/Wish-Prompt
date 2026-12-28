@@ -1,7 +1,7 @@
-import type { Api, Avisos } from '../shared/tipos';
+import type { Api, Events } from '../shared/types';
 
 declare global {
   interface Window {
-    wishPrompt: Api & Avisos;
+    wishPrompt: Api & Events;
   }
 }

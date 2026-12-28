@@ -1,0 +1,22 @@
+{
+  "name": "Corner Shop",
+  "summary": "Online store of a small market. The customer searches for products, builds the order and pays with a payment code. The payment confirmation is still marked by hand in the database.",
+  "stack": ["Node.js", "Express 5", "SQLite with better-sqlite3", "HTML and JavaScript without a framework"],
+  "entry_points": ["src/server.js", "public/index.html"],
+  "commands": { "run": "npm start", "test": "npm test", "build": null },
+  "structure": [
+    { "filePath": "src/routes", "purpose": "API routes: sign-in, orders and products" },
+    { "filePath": "src/services", "purpose": "Stock, shipping and payment" },
+    { "filePath": "src/database.js", "purpose": "SQLite connection and tables" },
+    { "filePath": "public", "purpose": "Store page: search and cart" },
+    { "filePath": "test", "purpose": "Tests with node:test" }
+  ],
+  "conventions": ["Money stored in cents", "ES modules"],
+  "business_rules": [
+    { "rule": "The stock never goes negative.", "evidence": "src/services/stock.js:1" },
+    { "rule": "Shipping costs $9.00 and is free on orders above $80.00.", "evidence": "src/services/shipping.js:1" },
+    { "rule": "Only orders with a confirmed payment go out for delivery.", "evidence": "README.md:8" }
+  ],
+  "sensitive_areas": ["Sign-in and password in src/routes/login.js", "Payment in src/services/payment.js", "Customer email and phone in src/database.js"],
+  "open_questions": ["There are no tests for the routes or the page."]
+}

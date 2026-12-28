@@ -1,29 +1,29 @@
-import esquemaAnalise from '../../resources/analise.schema.json';
-import esquemaGeracao from '../../resources/geracao.schema.json';
-import esquemaInterpretacao from '../../resources/interpretacao.schema.json';
-import { ENTREGAS, IDIOMAS } from '../shared/tipos';
+import analysisSchema from '../../resources/analysis.schema.json';
+import generationSchema from '../../resources/generation.schema.json';
+import interpretationSchema from '../../resources/interpretation.schema.json';
+import { DELIVERABLES, PROMPT_LANGUAGES } from '../shared/types';
 
-const { nova_pergunta: _, ...semNovaPergunta } = esquemaGeracao.properties;
-/** Usado na rodada extra: a IA não pode perguntar de novo. */
-const esquemaGeracaoFinal = { ...esquemaGeracao, properties: semNovaPergunta };
+const { new_question: _, ...withoutNewQuestion } = generationSchema.properties;
+/** Used in the extra round: the AI can't ask again. */
+const finalGenerationSchema = { ...generationSchema, properties: withoutNewQuestion };
 
-const fatos = {
+const facts = {
   type: 'array',
   maxItems: 6,
-  items: { type: 'object', additionalProperties: false, required: ['texto', 'arquivo'], properties: { texto: { type: 'string' }, arquivo: { type: 'string', description: 'Caminho relativo à pasta do projeto' } } },
+  items: { type: 'object', additionalProperties: false, required: ['text', 'file'], properties: { text: { type: 'string' }, file: { type: 'string', description: 'Path relative to the project folder' } } },
 };
 
 /**
- * O que a IA responde: a interpretação, a língua em que a pessoa escreveu, os tipos de entrega e os fatos do projeto.
- * Os rascunhos guardam os quatro separados: uma versão anterior do app recusa interpretação com campo que não conhece.
+ * What the AI answers: the interpretation, the language the person wrote in, the deliverable types and the project facts.
+ * Drafts keep the four apart: an earlier version of the app refuses an interpretation with a field it doesn't know.
  */
-const esquemaInterpretacaoPedida = {
-  ...esquemaInterpretacao,
-  required: ['lingua_do_pedido', 'tipos_de_entrega', 'fatos', ...esquemaInterpretacao.required],
-  properties: { lingua_do_pedido: { type: 'string', enum: [...Object.keys(IDIOMAS), 'outra'], description: 'Língua do pedido_original' }, tipos_de_entrega: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: [...ENTREGAS] } }, ...esquemaInterpretacao.properties, fatos },
+const requestedInterpretationSchema = {
+  ...interpretationSchema,
+  required: ['request_language', 'deliverable_types', 'facts', ...interpretationSchema.required],
+  properties: { request_language: { type: 'string', enum: [...Object.keys(PROMPT_LANGUAGES), 'other'], description: 'Language of original_request' }, deliverable_types: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: [...DELIVERABLES] } }, ...interpretationSchema.properties, facts },
 };
 
-export { esquemaAnalise, esquemaGeracao, esquemaGeracaoFinal, esquemaInterpretacao, esquemaInterpretacaoPedida };
+export { analysisSchema, generationSchema, finalGenerationSchema, interpretationSchema, requestedInterpretationSchema };
 
 export interface Schema {
   type?: string | string[];
@@ -37,25 +37,25 @@ export interface Schema {
   anyOf?: Schema[];
 }
 
-function tipoDe(valor: unknown): string {
-  if (valor === null) return 'null';
-  return Array.isArray(valor) ? 'array' : typeof valor;
+function kindOf(value: unknown): string {
+  if (value === null) return 'null';
+  return Array.isArray(value) ? 'array' : typeof value;
 }
 
-/** Valida só o subconjunto de JSON Schema que os schemas do app usam. */
-export function valida(schema: Schema, valor: unknown): boolean {
-  const tipo = tipoDe(valor);
-  if (schema.type && ![schema.type].flat().some((t) => t === tipo || (t === 'integer' && Number.isInteger(valor)))) return false;
-  if (schema.enum && !schema.enum.includes(valor)) return false;
-  if (Array.isArray(valor)) {
-    return valor.length >= (schema.minItems ?? 0) && valor.length <= (schema.maxItems ?? Infinity) && valor.every((v) => !schema.items || valida(schema.items, v));
+/** Validates only the subset of JSON Schema that the app's schemas use. */
+export function isValid(schema: Schema, value: unknown): boolean {
+  const kind = kindOf(value);
+  if (schema.type && ![schema.type].flat().some((t) => t === kind || (t === 'integer' && Number.isInteger(value)))) return false;
+  if (schema.enum && !schema.enum.includes(value)) return false;
+  if (Array.isArray(value)) {
+    return value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? Infinity) && value.every((v) => !schema.items || isValid(schema.items, v));
   }
-  if (tipo === 'object') {
-    const objeto = valor as Record<string, unknown>;
-    if (schema.required?.some((k) => !Object.hasOwn(objeto, k))) return false;
-    return Object.entries(objeto).every(([k, v]) => {
-      const filho = schema.properties && Object.hasOwn(schema.properties, k) ? schema.properties[k] : undefined;
-      return filho ? valida(filho, v) : schema.additionalProperties !== false;
+  if (kind === 'object') {
+    const object = value as Record<string, unknown>;
+    if (schema.required?.some((k) => !Object.hasOwn(object, k))) return false;
+    return Object.entries(object).every(([k, v]) => {
+      const child = schema.properties && Object.hasOwn(schema.properties, k) ? schema.properties[k] : undefined;
+      return child ? isValid(child, v) : schema.additionalProperties !== false;
     });
   }
   return true;

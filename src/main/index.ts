@@ -3,558 +3,570 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { definirLingua, lingua, tr } from '../shared/lingua';
-import { ehFala, ehIa, ehIdioma, ESCOLHAS, IA_PADRAO, IDIOMA_PADRAO, SEM_PROJETO, type Api, type Conta, type Escolha, type EventoDitado, type Fala, type Ia, type Idioma, type Projeto, type Resposta, type RespostaItem, type Tema } from '../shared/tipos';
-import { aplicarPronta, disponivel, EXE, pastaPronta } from './atualizacao';
-import { localizarClaude, verificarLogin, type Executavel } from './claude';
-import { localizarCodex, verificarCodex } from './codex';
-import { lerConfig } from './config';
-import { gravarAtomico } from './arquivo';
-import { adotarPastaNova, carregarContexto, compartilhar, conferirAnalise, ignorarNoGit, jaCompartilhado, resolverConflito, salvarEdicao } from './contexto';
-import { dicionario } from './dicionario';
-import { Ditado } from './ditado';
-import { DitadoChatgpt } from './ditadoChatgpt';
-import { Falha, paraErroApp } from './erros';
-import { copiarImagens, imagensDoPrompt, porNaAreaDeTransferencia } from './imagens';
-import { cancelarLogin, encerrarLogin, entrar, sair } from './login';
-import { Adulterado, baixar, limparBaixados, OFICIAL, procurar, SemInternet, type Fonte, type Lancamento } from './novaVersao';
-import { avisoPastaAmpla, normalizarPasta } from './pasta';
-import { encerrarAoSair } from './processo';
-import { Projetos } from './projetos';
-import { Rascunhos } from './rascunhos';
-import { Tradutor } from './tradutor';
+import { isSpeechLanguage, isAi, isPromptLanguage, CHOICES, DEFAULT_AI, DEFAULT_PROMPT_LANGUAGE, NO_PROJECT, type Api, type Account, type Choice, type DictationEvent, type SpeechLanguage, type Ai, type PromptLanguage, type Project, type Reply, type ItemAnswer, type Theme } from '../shared/types';
+import { applyReady, available, EXE, readyFolder } from './update';
+import { locateClaude, verifyLogin, type Executable } from './claude';
+import { locateCodex, verifyCodex } from './codex';
+import { readConfig } from './config';
+import { writeAtomic } from './file';
+import { adoptOldContext, loadContext, share, checkAnalysis, ignoreInGit, alreadyShared, resolveConflict, saveEdit } from './context';
+import { dictionary } from './dictionary';
+import { Dictation } from './dictation';
+import { ChatgptDictation } from './chatgptDictation';
+import { Failure, toAppError } from './errors';
+import { copyImages, promptImages, putOnClipboard } from './images';
+import { cancelLogin, endLogin, signIn, signOut } from './login';
+import { convertUserData } from './legacy';
+import { claudeModel, codexModel } from './model';
+import { Tampered, download, cleanDownloads, OFFICIAL, findRelease, Offline, type Source, type Release } from './newVersion';
+import { broadFolderWarning, normalizeFolder } from './folder';
+import { shutDownOnQuit } from './process';
+import { Projects } from './projects';
+import { Drafts } from './drafts';
+import { PromptBuilder } from './promptBuilder';
 
-const emUserData = (nome: string) => path.join(app.getPath('userData'), nome);
-const rascunhos = new Rascunhos(emUserData('pedidos'));
-const projetos = new Projetos(app.getPath('userData'));
-/** O teste de tela troca o Claude Code por um simulador. O app instalado ignora a variável. */
-function localizar(): Executavel {
-  const simulador = process.env.WISH_PROMPT_SIMULADOR;
-  const { aceitaUso } = preferencias();
-  if (app.isPackaged || !simulador) return { ...localizarClaude(), aceitaUso };
-  const [comando, ...antes] = JSON.parse(simulador) as [string, ...string[]];
-  return { comando, antes, aceitaUso };
+const inUserData = (name: string) => path.join(app.getPath('userData'), name);
+const drafts = new Drafts(inUserData('requests'));
+const projects = new Projects(app.getPath('userData'));
+/** The screen test replaces Claude Code with a simulator. The installed app ignores the variable. */
+function locate(): Executable {
+  const simulator = process.env.WISH_PROMPT_SIMULATOR;
+  const { acceptsUsage } = preferences();
+  const model = claudeModel();
+  if (app.isPackaged || !simulator) return { ...locateClaude(), model, acceptsUsage };
+  const [command, ...before] = JSON.parse(simulator) as [string, ...string[]];
+  return { command, before, model, acceptsUsage };
 }
 
-/** Aqui o Codex guarda o estado dele. O login vai para o cofre do Windows. */
-const CASA_DO_CODEX = emUserData('codex');
-function localizarChatgpt(): Executavel {
-  const simulador = process.env.WISH_PROMPT_SIMULADOR_CODEX;
-  if (app.isPackaged || !simulador) return localizarCodex(CASA_DO_CODEX);
-  const [comando, ...antes] = JSON.parse(simulador) as [string, ...string[]];
-  return { comando, antes, casa: CASA_DO_CODEX };
+/** Codex keeps its state here. The sign-in goes to Windows Credential Manager. */
+const CODEX_HOME_DIR = inUserData('codex');
+function locateChatgpt(): Executable {
+  const simulator = process.env.WISH_PROMPT_CODEX_SIMULATOR;
+  const model = codexModel();
+  if (app.isPackaged || !simulator) return { ...locateCodex(CODEX_HOME_DIR), model };
+  const [command, ...before] = JSON.parse(simulator) as [string, ...string[]];
+  return { command, before, model, home: CODEX_HOME_DIR };
 }
 
-const iaEscolhida = () => preferencias().ia ?? IA_PADRAO;
-const localizarIa = () => (iaEscolhida() === 'chatgpt' ? localizarChatgpt() : localizar());
+const chosenAi = () => preferences().ai ?? DEFAULT_AI;
+const locateAi = () => (chosenAi() === 'chatgpt' ? locateChatgpt() : locate());
 
-const tradutor = new Tradutor(localizarIa, () => lerConfig(emUserData('config.json')), rascunhos, () => dicionario(lingua()), () => preferencias().idioma ?? IDIOMA_PADRAO);
-let janela: BrowserWindow | null = null;
-const avisarDitado = (evento: EventoDitado) => janela?.webContents.send('ditado', evento);
-const ditadoClaude = new Ditado(() => {
-  if (app.isPackaged || !process.env.WISH_PROMPT_DITADO) return localizar();
-  const [comando, ...antes] = JSON.parse(process.env.WISH_PROMPT_DITADO) as [string, ...string[]];
-  return { comando, antes };
-}, emUserData('ditado'), avisarDitado, () => falaEscolhida());
-const ditadoChatgpt = new DitadoChatgpt(localizarChatgpt, emUserData('ditado-chatgpt'), avisarDitado);
-/** O ditado acompanha a IA escolhida. Só um fica ligado. */
-const ditado = () => (iaEscolhida() === 'chatgpt' ? ditadoChatgpt : ditadoClaude);
+const promptBuilder = new PromptBuilder(locateAi, () => readConfig(inUserData('config.json')), drafts, dictionary, () => preferences().promptLanguage ?? DEFAULT_PROMPT_LANGUAGE);
+let mainWindow: BrowserWindow | null = null;
+const notifyDictation = (event: DictationEvent) => mainWindow?.webContents.send('dictation', event);
+const claudeDictation = new Dictation(() => {
+  if (app.isPackaged || !process.env.WISH_PROMPT_DICTATION) return locate();
+  const [command, ...before] = JSON.parse(process.env.WISH_PROMPT_DICTATION) as [string, ...string[]];
+  return { command, before };
+}, inUserData('dictation'), notifyDictation, () => chosenSpeechLanguage());
+const chatgptDictation = new ChatgptDictation(locateChatgpt, inUserData('chatgpt-dictation'), notifyDictation);
+/** Dictation follows the chosen AI. Only one stays on. */
+const dictation = () => (chosenAi() === 'chatgpt' ? chatgptDictation : claudeDictation);
 
-/** Só o app instalado se atualiza. O teste de tela aponta para uma pasta falsa. */
-const PASTA_DO_APP = app.isPackaged ? path.dirname(process.execPath) : (process.env.WISH_PROMPT_PASTA_DO_APP ?? '');
-const APLICAR = '--aplicar-atualizacao';
-const ENTROU = '--atualizado';
-/** O instalador passa esta opção ao app que ele abre depois de atualizar. */
-const INSTALADO = '--updated';
-let entrou = process.argv.includes(ENTROU) || process.argv.includes(INSTALADO) ? app.getVersion() : null;
+/** Only the installed app updates itself. The screen test points to a fake folder. */
+const APP_FOLDER = app.isPackaged ? path.dirname(process.execPath) : (process.env.WISH_PROMPT_APP_FOLDER ?? '');
+/** Versions already installed use these two options, so their names can't change. */
+const APPLY = '--aplicar-atualizacao';
+const JUST_UPDATED = '--atualizado';
+/** The installer passes this option to the app it opens after updating. */
+const INSTALLED = '--updated';
+let justUpdated = process.argv.includes(JUST_UPDATED) || process.argv.includes(INSTALLED) ? app.getVersion() : null;
 
-/** De onde vêm as versões novas. Rodando do código, só o teste de tela aponta para um servidor falso. */
-const FONTE: Fonte | null = app.isPackaged ? OFICIAL : (JSON.parse(process.env.WISH_PROMPT_LANCAMENTOS ?? 'null') as Fonte | null);
-const BAIXADOS = emUserData('atualizacao');
-const buscar = (endereco: string, opcoes: RequestInit) => net.fetch(endereco, { ...opcoes, credentials: 'omit' });
-let lancamento: Lancamento | null = null;
-let proximaConsulta = 0;
-/** Instalador já conferido, com a versão dele. */
-let baixado: { versao: string; arquivo: string } | null = null;
-let baixando = false;
+/** Where new versions come from. Running from source, only the screen test points to a fake server. */
+const SOURCE: Source | null = app.isPackaged ? OFFICIAL : (JSON.parse(process.env.WISH_PROMPT_RELEASES ?? 'null') as Source | null);
+const DOWNLOADS = inUserData('update');
+const fetcher = (address: string, options: RequestInit) => net.fetch(address, { ...options, credentials: 'omit' });
+let release: Release | null = null;
+let nextQuery = 0;
+/** Installer already checked, with its version. */
+let downloaded: { version: string; file: string } | null = null;
+let downloading = false;
 
-/** Pergunta ao GitHub no máximo uma vez por hora. Sem internet, tenta de novo em cinco minutos e não incomoda ninguém. */
-async function procurarNaInternet(): Promise<Lancamento | null> {
-  if (!FONTE || baixando || Date.now() < proximaConsulta) return lancamento;
-  proximaConsulta = Date.now() + 60 * 60_000;
+/** Asks GitHub at most once an hour. Without internet, it tries again in five minutes and bothers nobody. */
+async function findOnline(): Promise<Release | null> {
+  if (!SOURCE || downloading || Date.now() < nextQuery) return release;
+  nextQuery = Date.now() + 60 * 60_000;
   try {
-    lancamento = await procurar(FONTE, app.getVersion(), buscar);
+    release = await findRelease(SOURCE, app.getVersion(), fetcher);
   } catch {
-    proximaConsulta = Date.now() + 5 * 60_000;
+    nextQuery = Date.now() + 5 * 60_000;
   }
-  return lancamento;
+  return release;
 }
 
-/** Fecha o app e deixa o instalador trocar tudo e abrir a versão nova. */
-async function instalar(arquivo: string): Promise<void> {
-  // O ditado precisa terminar antes: o instalador força o fechamento de quem demora.
-  await ditadoClaude.encerrarAoSair();
-  // O teste de tela anota o que seria executado.
-  const anotar = process.env.WISH_PROMPT_INSTALADOR;
-  const opcoes = [INSTALADO, '/S', '--force-run'];
-  if (!app.isPackaged && anotar) return fs.writeFileSync(anotar, JSON.stringify([arquivo, ...opcoes]));
+/** Closes the app and lets the installer replace everything and open the new version. */
+async function runInstaller(file: string): Promise<void> {
+  // Dictation has to finish first: the installer force-closes whatever takes too long.
+  await claudeDictation.shutDownOnQuit();
+  // The screen test records what would be run.
+  const recordFile = process.env.WISH_PROMPT_INSTALLER;
+  const options = [INSTALLED, '/S', '--force-run'];
+  if (!app.isPackaged && recordFile) return fs.writeFileSync(recordFile, JSON.stringify([file, ...options]));
   try {
-    const instalador = iniciar(arquivo, path.dirname(arquivo), opcoes);
-    await once(instalador, 'spawn');
-    instalador.unref();
+    const installer = launch(file, path.dirname(file), options);
+    await once(installer, 'spawn');
+    installer.unref();
   } catch (e) {
-    ligarDitado();
+    startDictation();
     throw e;
   }
 }
 
-function iniciar(exe: string, pasta: string, args: string[]) {
-  return spawn(exe, args, { cwd: pasta, detached: true, stdio: 'ignore', shell: false });
+function launch(exe: string, folder: string, args: string[]) {
+  return spawn(exe, args, { cwd: folder, detached: true, stdio: 'ignore', shell: false });
 }
 
-/** Este processo é a versão nova, aberta pela antiga só para trocar os arquivos. Não abre janela. */
-function trocarVersao(): void {
-  // Sem isto, o Electron trata o app.asar como pasta e não deixa copiar.
+/** This process is the new version, opened by the old one only to replace the files. It doesn't open a window. */
+function swapVersion(): void {
+  // Without this, Electron treats app.asar as a folder and doesn't allow copying it.
   process.noAsar = true;
-  const destino = path.dirname(path.dirname(process.execPath));
-  const certo = aplicarPronta(destino);
+  const destination = path.dirname(path.dirname(process.execPath));
+  const ok = applyReady(destination);
   const args = process.argv.slice(process.argv.indexOf('--') + 1);
-  iniciar(path.join(destino, EXE), destino, certo ? [...args, ENTROU] : args).unref();
+  launch(path.join(destination, EXE), destination, ok ? [...args, JUST_UPDATED] : args).unref();
 }
 
-/** Apaga a versão pronta que já entrou. */
-async function limparPronta(): Promise<void> {
-  const pronta = pastaPronta(PASTA_DO_APP);
-  if (!PASTA_DO_APP || !fs.existsSync(pronta) || disponivel(PASTA_DO_APP, app.getVersion())) return;
+/** Deletes the ready version that has already been installed. */
+async function cleanReady(): Promise<void> {
+  const readyVersion = readyFolder(APP_FOLDER);
+  if (!APP_FOLDER || !fs.existsSync(readyVersion) || available(APP_FOLDER, app.getVersion())) return;
   process.noAsar = true;
   try {
-    // Quem trocou os arquivos ainda pode estar fechando.
-    await fs.promises.rm(pronta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // Whoever replaced the files may still be closing.
+    await fs.promises.rm(readyVersion, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   } catch {
-    // Tenta de novo na próxima abertura.
+    // Tries again the next time the app opens.
   } finally {
     process.noAsar = false;
   }
 }
 
-interface Preferencias {
-  tema?: Tema;
-  /** Aceitou mandar o áudio para a IA escolhida. */
-  voz?: 'ia';
-  /** Língua em que o ditado do Claude ouve. */
-  fala?: Fala;
-  idioma?: Idioma;
-  ia?: Ia;
-  /** Aceitou a cobrança por uso. Volta a falso quando entra com a assinatura. */
-  aceitaUso?: boolean;
+interface Preferences {
+  theme?: Theme;
+  /** Agreed to send the audio to the chosen AI. */
+  voice?: 'ai';
+  /** Language Claude dictation listens in. */
+  speech?: SpeechLanguage;
+  promptLanguage?: PromptLanguage;
+  ai?: Ai;
+  /** Accepted pay-as-you-go billing. Goes back to false when signing in with the subscription. */
+  acceptsUsage?: boolean;
 }
 
-/** Até a pessoa escolher, o tema segue o Windows e nenhum áudio sai do computador. */
-function preferencias(): Preferencias {
+/** Until the person chooses, the theme follows Windows and no audio leaves the computer. */
+function preferences(): Preferences {
   try {
-    const { tema, voz, fala, idioma, ia, aceitaUso } = JSON.parse(fs.readFileSync(emUserData('preferencias.json'), 'utf8')) as Record<string, unknown>;
-    return { ...((tema === 'light' || tema === 'dark') && { tema }), ...((voz === 'ia' || voz === 'claude') && { voz: 'ia' as const }), ...(ehFala(fala) && { fala }), ...(ehIdioma(idioma) && { idioma }), ...(ehIa(ia) && { ia }), ...(aceitaUso === true && { aceitaUso }) };
+    const { theme, voice, speech, promptLanguage, ai, acceptsUsage } = JSON.parse(fs.readFileSync(inUserData('preferences.json'), 'utf8')) as Record<string, unknown>;
+    return { ...((theme === 'light' || theme === 'dark') && { theme }), ...(voice === 'ai' && { voice: 'ai' as const }), ...(isSpeechLanguage(speech) && { speech }), ...(isPromptLanguage(promptLanguage) && { promptLanguage }), ...(isAi(ai) && { ai }), ...(acceptsUsage === true && { acceptsUsage }) };
   } catch {
     return {};
   }
 }
-const mudarPreferencias = (novas: Preferencias) => gravarAtomico(emUserData('preferencias.json'), JSON.stringify({ ...preferencias(), ...novas }));
+const changePreferences = (added: Preferences) => writeAtomic(inUserData('preferences.json'), JSON.stringify({ ...preferences(), ...added }));
 
-/** Até a pessoa escolher, vale a língua do Windows, se o ditado a entender. */
-function falaEscolhida(): Fala {
-  const doWindows = app.getPreferredSystemLanguages()[0]?.split('-')[0]?.toLowerCase();
-  const padrao = doWindows === 'nb' || doWindows === 'nn' ? 'no' : doWindows;
-  return preferencias().fala ?? (ehFala(padrao) ? padrao : 'en');
+/** Until the person chooses, the Windows language applies, if dictation understands it. */
+function chosenSpeechLanguage(): SpeechLanguage {
+  const fromWindows = app.getPreferredSystemLanguages()[0]?.split('-')[0]?.toLowerCase();
+  const fallback = fromWindows === 'nb' || fromWindows === 'nn' ? 'no' : fromWindows;
+  return preferences().speech ?? (isSpeechLanguage(fallback) ? fallback : 'en');
 }
 
-/** Em segundo plano. A tela acompanha pelos eventos. */
-const ligarDitado = () => {
-  if (preferencias().voz === 'ia') void ditado().iniciar().catch(() => undefined);
+/** In the background. The screen follows along through events. */
+const startDictation = () => {
+  if (preferences().voice === 'ai') void dictation().start().catch(() => undefined);
 };
 
-async function contaAtual(): Promise<Conta> {
-  if (iaEscolhida() === 'chatgpt') return verificarCodex(localizarChatgpt());
-  const conta = await verificarLogin(localizar());
-  if (conta.cobranca === 'assinatura' && preferencias().aceitaUso) mudarPreferencias({ aceitaUso: false });
-  return conta;
+async function currentAccount(): Promise<Account> {
+  if (chosenAi() === 'chatgpt') return verifyCodex(locateChatgpt());
+  const account = await verifyLogin(locate());
+  if (account.billing === 'subscription' && preferences().acceptsUsage) changePreferences({ acceptsUsage: false });
+  return account;
 }
 
-function abrirProjeto(caminho: string): Projeto {
-  if (caminho === SEM_PROJETO) {
-    const livre = { pasta: SEM_PROJETO, nome: 'Just Prompt', avisoAmpla: null, contexto: null, rascunho: rascunhos.ler(SEM_PROJETO), compartilhado: false };
-    projetos.registrar(livre);
-    return livre;
+function openProject(filePath: string): Project {
+  if (filePath === NO_PROJECT) {
+    const justPrompt = { folder: NO_PROJECT, name: 'Just Prompt', renamed: false, broadFolderNotice: null, context: null, draft: drafts.read(NO_PROJECT), shared: false };
+    projects.register(justPrompt);
+    return justPrompt;
   }
-  const pasta = normalizarPasta(caminho);
-  const contexto = carregarContexto(pasta);
-  const projeto = {
-    pasta,
-    nome: contexto?.nome ?? (path.basename(pasta) || pasta),
-    avisoAmpla: avisoPastaAmpla(pasta),
-    contexto,
-    rascunho: rascunhos.ler(pasta),
-    compartilhado: jaCompartilhado(pasta),
+  const folder = normalizeFolder(filePath);
+  const context = loadContext(folder);
+  const automaticName = context?.name ?? (path.basename(folder) || folder);
+  const givenName = projects.givenNameOf(folder);
+  const project = {
+    folder,
+    name: givenName ?? automaticName,
+    renamed: givenName !== undefined,
+    broadFolderNotice: broadFolderWarning(folder),
+    context,
+    draft: drafts.read(folder),
+    shared: alreadyShared(folder),
   };
-  projetos.registrar(projeto);
-  return projeto;
+  projects.register({ ...project, name: automaticName });
+  return project;
 }
 
-/** Ao abrir pela tela, a pasta do contexto com o nome antigo passa ao novo. */
-async function abrirAtualizado(caminho: string): Promise<Projeto> {
-  if (caminho !== SEM_PROJETO) await adotarPastaNova(normalizarPasta(caminho));
-  return abrirProjeto(caminho);
+/** When opened from the screen, a context folder in an older format is converted to the current one. */
+async function openMigrated(filePath: string): Promise<Project> {
+  if (filePath !== NO_PROJECT) await adoptOldContext(normalizeFolder(filePath));
+  return openProject(filePath);
 }
 
-const texto = (v: unknown): string => {
-  if (typeof v !== 'string') throw new TypeError('argumento inválido');
+const text = (v: unknown): string => {
+  if (typeof v !== 'string') throw new TypeError('invalid argument');
   return v;
 };
-const booleano = (v: unknown): boolean => {
-  if (typeof v !== 'boolean') throw new TypeError('argumento inválido');
+const asBoolean = (v: unknown): boolean => {
+  if (typeof v !== 'boolean') throw new TypeError('invalid argument');
   return v;
 };
 
-const tiposValidos = (v: unknown): Escolha[] => {
-  if (!Array.isArray(v) || v.some((e) => !ESCOLHAS.includes(e))) throw new TypeError('argumento inválido');
-  return ESCOLHAS.filter((e) => v.includes(e));
+const validKinds = (v: unknown): Choice[] => {
+  if (!Array.isArray(v) || v.some((e) => !CHOICES.includes(e))) throw new TypeError('invalid argument');
+  return CHOICES.filter((e) => v.includes(e));
 };
 
-const respostas = (v: unknown): Record<string, RespostaItem> => {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new TypeError('argumento inválido');
+const answers = (v: unknown): Record<string, ItemAnswer> => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new TypeError('invalid argument');
   return Object.fromEntries(
-    Object.entries(v as Record<string, { valor?: unknown; texto?: unknown } | null>).map(([id, r]) => [
+    Object.entries(v as Record<string, { value?: unknown; text?: unknown } | null>).map(([id, r]) => [
       id,
-      r?.texto === undefined ? { valor: texto(r?.valor) } : { valor: texto(r.valor), texto: texto(r.texto) },
+      r?.text === undefined ? { value: text(r?.value) } : { value: text(r.value), text: text(r.text) },
     ]),
   );
 };
 
-/** Pasta de um projeto que o app já conhece. Se sumiu, é um erro próprio. */
-function pastaAberta(v: unknown): string {
-  const pasta = texto(v);
-  if (!fs.existsSync(pasta)) throw new Falha('pasta_ausente', tr('Ela foi movida, renomeada ou apagada, ou o disco está desconectado: {pasta}. O seu pedido e o histórico continuam guardados.', { pasta }));
-  return normalizarPasta(pasta);
+/** Folder of a project the app already knows. If it's gone, that is an error of its own. */
+function openFolder(v: unknown): string {
+  const folder = text(v);
+  if (!fs.existsSync(folder)) throw new Failure('folder_missing', `It was moved, renamed or deleted, or the drive is disconnected: ${folder}. Your request and history are still saved.`);
+  return normalizeFolder(folder);
 }
 
-/** Onde ficam o pedido e o histórico: a pasta de um projeto ou o Just Prompt. */
-const lugar = (v: unknown) => (v === SEM_PROJETO ? SEM_PROJETO : pastaAberta(v));
+/** Where the request and the history live: a project folder or Just Prompt. */
+const place = (v: unknown) => (v === NO_PROJECT ? NO_PROJECT : openFolder(v));
 
-/** Cópias das imagens que acompanham o prompt. Some a cada abertura do app. */
-const ANEXOS = emUserData('anexos');
+/** Copies of the images that go with the prompt. Deleted every time the app opens. */
+const ATTACHMENTS = inUserData('attachments');
 
-async function miniatura(arquivo: string) {
+async function thumbnail(file: string) {
   try {
-    return await nativeImage.createThumbnailFromPath(arquivo, { width: 256, height: 256 });
+    return await nativeImage.createThumbnailFromPath(file, { width: 256, height: 256 });
   } catch {
-    // Vazia quando o Electron também não lê o formato.
-    const imagem = nativeImage.createFromPath(arquivo);
-    return imagem.isEmpty() ? imagem : imagem.resize({ width: 256 });
+    // Empty when Electron can't read the format either.
+    const image = nativeImage.createFromPath(file);
+    return image.isEmpty() ? image : image.resize({ width: 256 });
   }
 }
 
-/** A tela só diz os números: os caminhos saem do rascunho e são conferidos de novo. */
-function separarImagens(caminho: unknown, numeros: unknown) {
-  if (!Array.isArray(numeros)) throw new TypeError('argumento inválido');
-  const pasta = pastaAberta(caminho);
-  const escolhidas = imagensDoPrompt(pasta, rascunhos.ler(pasta)).filter((i) => numeros.includes(i.numero));
-  return { escolhidas, copias: copiarImagens(ANEXOS, escolhidas) };
+/** The screen only sends the numbers: the paths come from the draft and are checked again. */
+function stageImages(filePath: unknown, numbers: unknown) {
+  if (!Array.isArray(numbers)) throw new TypeError('invalid argument');
+  const folder = openFolder(filePath);
+  const chosen = promptImages(folder, drafts.read(folder)).filter((i) => numbers.includes(i.number));
+  return { chosen, copies: copyImages(ATTACHMENTS, chosen) };
 }
 
-/** Fixo aqui: a tela pede para abrir, mas não escolhe o endereço. */
-const DOACAO = 'https://buymeacoffee.com/yuuseixd';
+/** Fixed here: the screen asks to open it, but doesn't choose the address. */
+const DONATION_URL = 'https://buymeacoffee.com/yuuseixd';
 
-type Dados<K extends keyof Api> = Awaited<ReturnType<Api[K]>> extends Resposta<infer T> ? T : never;
-type Tratadores = { [K in keyof Api]: (...args: unknown[]) => Dados<K> | Promise<Dados<K>> };
+type Payload<K extends keyof Api> = Awaited<ReturnType<Api[K]>> extends Reply<infer T> ? T : never;
+type Handlers = { [K in keyof Api]: (...args: unknown[]) => Payload<K> | Promise<Payload<K>> };
 
-// Cada argumento é conferido aqui: a tela não é fonte confiável.
-const tratadores: Tratadores = {
-  ia: () => iaEscolhida(),
-  mudarIa(ia) {
-    if (!ehIa(ia)) throw new TypeError('argumento inválido');
-    tradutor.exigirLivre();
-    // Um login aberto é da IA anterior.
-    cancelarLogin();
-    if (ia === iaEscolhida()) return null;
-    ditado().desligar();
-    mudarPreferencias({ ia });
-    ligarDitado();
+// Every argument is checked here: the screen is not a trusted source.
+const handlers: Handlers = {
+  ai: () => chosenAi(),
+  changeAi(ai) {
+    if (!isAi(ai)) throw new TypeError('invalid argument');
+    promptBuilder.requireIdle();
+    // An open sign-in belongs to the previous AI.
+    cancelLogin();
+    if (ai === chosenAi()) return null;
+    dictation().turnOff();
+    changePreferences({ ai });
+    startDictation();
     return null;
   },
-  verificar: () => contaAtual(),
-  async situacaoDaConta(ia) {
-    if (!ehIa(ia)) throw new TypeError('argumento inválido');
+  verifyAccount: () => currentAccount(),
+  async accountStatus(ai) {
+    if (!isAi(ai)) throw new TypeError('invalid argument');
     try {
-      await (ia === 'chatgpt' ? verificarCodex(localizarChatgpt()) : verificarLogin(localizar()));
-      return 'conectada';
+      await (ai === 'chatgpt' ? verifyCodex(locateChatgpt()) : verifyLogin(locate()));
+      return 'connected';
     } catch (e) {
-      return e instanceof Falha && e.erro.tipo === 'nao_instalado' ? 'sem_programa' : 'fora';
+      const kind = e instanceof Failure && e.error.kind;
+      return kind === 'not_installed' ? 'no_program' : kind === 'outdated' ? 'outdated' : 'signed_out';
     }
   },
-  async entrar(cobranca) {
-    if (cobranca !== 'assinatura' && cobranca !== 'uso') throw new TypeError('argumento inválido');
-    tradutor.exigirLivre();
-    if (iaEscolhida() === 'chatgpt') await entrar(localizarChatgpt(), 'assinatura');
+  async signIn(billing) {
+    if (billing !== 'subscription' && billing !== 'usage') throw new TypeError('invalid argument');
+    promptBuilder.requireIdle();
+    if (chosenAi() === 'chatgpt') await signIn(locateChatgpt(), 'subscription');
     else {
-      await entrar(localizar(), cobranca);
-      mudarPreferencias({ aceitaUso: cobranca === 'uso' });
+      await signIn(locate(), billing);
+      changePreferences({ acceptsUsage: billing === 'usage' });
     }
-    const conta = await contaAtual();
-    // O programa do ditado ainda está com a conta anterior.
-    ditado().desligar();
-    ligarDitado();
-    return conta;
+    const account = await currentAccount();
+    // The dictation program is still on the previous account.
+    dictation().turnOff();
+    startDictation();
+    return account;
   },
-  cancelarLogin() {
-    cancelarLogin();
+  cancelLogin() {
+    cancelLogin();
     return null;
   },
-  async sair() {
-    tradutor.exigirLivre();
-    ditado().desligar();
-    if (iaEscolhida() === 'chatgpt') {
-      await sair(localizarChatgpt());
+  async signOut() {
+    promptBuilder.requireIdle();
+    dictation().turnOff();
+    if (chosenAi() === 'chatgpt') {
+      await signOut(locateChatgpt());
       return null;
     }
-    await sair(localizar());
-    mudarPreferencias({ aceitaUso: false });
+    await signOut(locate());
+    changePreferences({ acceptsUsage: false });
     return null;
   },
-  aceitarUso() {
-    mudarPreferencias({ aceitaUso: true });
-    return contaAtual();
+  acceptUsage() {
+    changePreferences({ acceptsUsage: true });
+    return currentAccount();
   },
-  async ultimoProjeto() {
-    const ultimo = projetos.listar()[0];
-    return ultimo ? abrirAtualizado(lugar(ultimo.pasta)) : null;
+  async lastProject() {
+    const last = projects.list()[0];
+    return last ? openMigrated(place(last.folder)) : null;
   },
-  async escolherPasta() {
-    const { filePaths } = await dialog.showOpenDialog(janela!, { title: tr('Escolher a pasta do projeto'), properties: ['openDirectory'] });
+  async chooseFolder() {
+    const { filePaths } = await dialog.showOpenDialog(mainWindow!, { title: 'Choose the project folder', properties: ['openDirectory'] });
     return filePaths[0] ?? null;
   },
-  abrirProjeto: (caminho) => abrirAtualizado(projetos.listar().some((p) => p.pasta === caminho) ? lugar(caminho) : texto(caminho)),
-  recentes: () => projetos.listar(),
-  esquecerProjeto(pasta) {
-    // Sem conferir se a pasta existe: é assim que se tira da lista um projeto apagado.
-    projetos.esquecer(texto(pasta));
-    return projetos.listar();
+  openProject: (filePath) => openMigrated(projects.list().some((p) => p.folder === filePath) ? place(filePath) : text(filePath)),
+  recents: () => projects.list(),
+  forgetProject(folder) {
+    // Doesn't check whether the folder exists: this is how a deleted project leaves the list.
+    projects.forget(text(folder));
+    return projects.list();
   },
-  conferirAnalise: (pasta) => conferirAnalise(pastaAberta(pasta)),
-  async analisar(caminho, confirmou) {
-    const pasta = pastaAberta(caminho);
-    const resultado = await tradutor.analisar(pasta, booleano(confirmou));
-    if (resultado.tipo === 'salvo') abrirProjeto(pasta);
-    return resultado;
+  renameProject(target, name) {
+    const folder = text(target);
+    if (folder === NO_PROJECT || !projects.list().some((p) => p.folder === folder)) throw new TypeError('invalid argument');
+    projects.rename(folder, text(name));
+    return projects.list();
   },
-  resolverConflito(caminho, usarNova) {
-    const pasta = pastaAberta(caminho);
-    const contexto = resolverConflito(pasta, booleano(usarNova));
-    abrirProjeto(pasta);
-    return contexto;
+  checkAnalysis: (folder) => checkAnalysis(openFolder(folder)),
+  async analyze(filePath, confirmed) {
+    const folder = openFolder(filePath);
+    const outcome = await promptBuilder.analyze(folder, asBoolean(confirmed));
+    if (outcome.kind === 'saved') openProject(folder);
+    return outcome;
   },
-  salvarContexto: (pasta, novo, original) => salvarEdicao(pastaAberta(pasta), texto(novo), texto(original)),
-  async compartilhar(pasta) {
-    await compartilhar(pastaAberta(pasta));
+  resolveConflict(filePath, useNew) {
+    const folder = openFolder(filePath);
+    const context = resolveConflict(folder, asBoolean(useNew));
+    openProject(folder);
+    return context;
+  },
+  saveContext: (folder, fresh, original) => saveEdit(openFolder(folder), text(fresh), text(original)),
+  async share(folder) {
+    await share(openFolder(folder));
     return null;
   },
-  async ignorarNoGit(pasta) {
-    await ignorarNoGit(pastaAberta(pasta));
+  async ignoreInGit(folder) {
+    await ignoreInGit(openFolder(folder));
     return null;
   },
-  // Durante uma chamada, pedido e respostas ficam congelados.
-  escreverPedido(pasta, pedido) {
-    tradutor.exigirLivre();
-    rascunhos.escreverPedido(lugar(pasta), texto(pedido));
+  // During a call, the request and the answers are frozen.
+  writeRequest(folder, request) {
+    promptBuilder.requireIdle();
+    drafts.writeRequest(place(folder), text(request));
     return null;
   },
-  escolherTipos(pasta, tipos) {
-    tradutor.exigirLivre();
-    rascunhos.escolherTipos(lugar(pasta), tiposValidos(tipos));
+  chooseTypes(folder, kinds) {
+    promptBuilder.requireIdle();
+    drafts.chooseTypes(place(folder), validKinds(kinds));
     return null;
   },
-  interpretar: (pasta) => tradutor.interpretar(lugar(pasta)),
-  responder(pasta, novas) {
-    tradutor.exigirLivre();
-    rascunhos.responder(lugar(pasta), respostas(novas));
+  interpret: (folder) => promptBuilder.interpret(place(folder)),
+  submitAnswers(folder, added) {
+    promptBuilder.requireIdle();
+    drafts.submitAnswers(place(folder), answers(added));
     return null;
   },
-  gerar: (pasta) => tradutor.gerar(lugar(pasta)),
-  editarPrompt(pasta, novo) {
-    tradutor.exigirLivre();
-    rascunhos.editarPrompt(lugar(pasta), texto(novo));
+  generate: (folder) => promptBuilder.generate(place(folder)),
+  editPrompt(folder, fresh) {
+    promptBuilder.requireIdle();
+    drafts.editPrompt(place(folder), text(fresh));
     return null;
   },
-  mudarPedido(pasta, manterTexto) {
-    tradutor.exigirLivre();
-    return rascunhos.mudarPedido(lugar(pasta), booleano(manterTexto));
+  changeRequest(folder, keepText) {
+    promptBuilder.requireIdle();
+    return drafts.changeRequest(place(folder), asBoolean(keepText));
   },
-  historico: (pasta) => rascunhos.historico(lugar(pasta)),
-  reabrirPedido(pasta, id) {
-    tradutor.exigirLivre();
-    return rascunhos.reabrir(lugar(pasta), texto(id));
+  history: (folder) => drafts.history(place(folder)),
+  reopenRequest(folder, id) {
+    promptBuilder.requireIdle();
+    return drafts.reopen(place(folder), text(id));
   },
-  excluirPedido(caminho, id) {
-    const pasta = lugar(caminho);
-    rascunhos.excluir(pasta, texto(id));
-    return rascunhos.historico(pasta);
+  deleteRequest(filePath, id) {
+    const folder = place(filePath);
+    drafts.remove(folder, text(id));
+    return drafts.history(folder);
   },
-  cancelar() {
-    tradutor.cancelar();
+  cancel() {
+    promptBuilder.cancel();
     return null;
   },
-  copiar(conteudo) {
-    clipboard.writeText(texto(conteudo));
+  copyText(content) {
+    clipboard.writeText(text(content));
     return null;
   },
-  async imagens(caminho) {
-    const pasta = lugar(caminho);
-    return Promise.all(imagensDoPrompt(pasta, rascunhos.ler(pasta)).map(async ({ numero, caminho: relativo, arquivo }) => {
-      const pequena = await miniatura(arquivo);
-      return { numero, caminho: relativo, miniatura: pequena.isEmpty() ? null : pequena.toDataURL() };
+  async images(filePath) {
+    const folder = place(filePath);
+    return Promise.all(promptImages(folder, drafts.read(folder)).map(async ({ number, filePath: relativePath, file }) => {
+      const small = await thumbnail(file);
+      return { number, filePath: relativePath, thumbnail: small.isEmpty() ? null : small.toDataURL() };
     }));
   },
-  async copiarImagens(pasta, numeros) {
-    await porNaAreaDeTransferencia(separarImagens(pasta, numeros).copias);
+  async copyImages(folder, numbers) {
+    await putOnClipboard(stageImages(folder, numbers).copies);
     return null;
   },
-  async arrastarImagens(pasta, numeros) {
-    const { escolhidas, copias } = separarImagens(pasta, numeros);
-    const icone = await miniatura(escolhidas[0]!.arquivo);
-    janela?.webContents.startDrag({ file: copias[0]!, files: copias, icon: icone.isEmpty() ? icone : icone.resize({ width: 96 }) });
+  async dragImages(folder, numbers) {
+    const { chosen, copies } = stageImages(folder, numbers);
+    const iconImage = await thumbnail(chosen[0]!.file);
+    mainWindow?.webContents.startDrag({ file: copies[0]!, files: copies, icon: iconImage.isEmpty() ? iconImage : iconImage.resize({ width: 96 }) });
     return null;
   },
-  async abrirImagens(pasta, numeros) {
-    separarImagens(pasta, numeros);
-    if (await shell.openPath(ANEXOS)) throw new Falha('imagens', tr('O Windows não abriu a pasta das cópias: {pasta}', { pasta: ANEXOS }));
+  async openImages(folder, numbers) {
+    stageImages(folder, numbers);
+    if (await shell.openPath(ATTACHMENTS)) throw new Failure('images', `Windows didn't open the folder with the copies: ${ATTACHMENTS}`);
     return null;
   },
-  async apoiar() {
-    // O teste de tela anota o endereço em vez de abrir o navegador.
-    const anotar = process.env.WISH_PROMPT_NAVEGADOR;
-    if (app.isPackaged || !anotar) await shell.openExternal(DOACAO);
-    else fs.writeFileSync(anotar, DOACAO);
+  async donate() {
+    // The screen test records the address instead of opening the browser.
+    const recordFile = process.env.WISH_PROMPT_BROWSER;
+    if (app.isPackaged || !recordFile) await shell.openExternal(DONATION_URL);
+    else fs.writeFileSync(recordFile, DONATION_URL);
     return null;
   },
-  mudarTema(tema) {
-    if (tema !== 'light' && tema !== 'dark') throw new TypeError('argumento inválido');
-    // Muda também a barra da janela e o prefers-color-scheme que a tela usa.
-    nativeTheme.themeSource = tema;
-    janela?.setBackgroundColor(corDeFundo());
-    mudarPreferencias({ tema });
+  changeTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') throw new TypeError('invalid argument');
+    // Also changes the window bar and the prefers-color-scheme the screen uses.
+    nativeTheme.themeSource = theme;
+    mainWindow?.setBackgroundColor(backgroundOf());
+    changePreferences({ theme });
     return null;
   },
-  lingua: () => lingua(),
-  idioma: () => preferencias().idioma ?? IDIOMA_PADRAO,
-  mudarIdioma(idioma) {
-    if (!ehIdioma(idioma)) throw new TypeError('argumento inválido');
-    tradutor.exigirLivre();
-    mudarPreferencias({ idioma });
+  promptLanguage: () => preferences().promptLanguage ?? DEFAULT_PROMPT_LANGUAGE,
+  changePromptLanguage(promptLanguage) {
+    if (!isPromptLanguage(promptLanguage)) throw new TypeError('invalid argument');
+    promptBuilder.requireIdle();
+    changePreferences({ promptLanguage });
     return null;
   },
-  estadoVoz: () => ({ aceita: preferencias().voz === 'ia', fala: falaEscolhida(), ditado: ditado().estado }),
-  aceitarVoz(sim) {
-    mudarPreferencias({ voz: booleano(sim) ? 'ia' : undefined });
-    if (!sim) ditado().desligar();
-    ligarDitado();
+  voiceState: () => ({ accepted: preferences().voice === 'ai', speech: chosenSpeechLanguage(), dictation: dictation().state }),
+  acceptVoice(yes) {
+    changePreferences({ voice: asBoolean(yes) ? 'ai' : undefined });
+    if (!yes) dictation().turnOff();
+    startDictation();
     return null;
   },
-  mudarFala(fala) {
-    if (!ehFala(fala)) throw new TypeError('argumento inválido');
-    if (fala === falaEscolhida()) return null;
-    mudarPreferencias({ fala });
-    // O Claude Code só lê a língua ao abrir.
-    ditadoClaude.desligar();
-    ligarDitado();
+  changeSpeechLanguage(speech) {
+    if (!isSpeechLanguage(speech)) throw new TypeError('invalid argument');
+    if (speech === chosenSpeechLanguage()) return null;
+    changePreferences({ speech });
+    // Claude Code only reads the language when it opens.
+    claudeDictation.turnOff();
+    startDictation();
     return null;
   },
-  async comecarDitado(ia, oferta) {
-    // Sem a escolha de quem usa, o microfone não liga e o áudio não sai daqui.
-    if (preferencias().voz !== 'ia' || ia !== iaEscolhida()) throw new Falha('ditado', tr('O ditado está desligado.'));
-    if (ia === 'chatgpt') return ditadoChatgpt.comecar(texto(oferta));
-    await ditadoClaude.comecar();
+  async beginDictation(ai, offer) {
+    // Without the user's choice, the microphone stays off and no audio leaves this computer.
+    if (preferences().voice !== 'ai' || ai !== chosenAi()) throw new Failure('dictation', 'Dictation is off.');
+    if (ai === 'chatgpt') return chatgptDictation.begin(text(offer));
+    await claudeDictation.begin();
     return null;
   },
-  pararDitado: () => ditado().parar(),
-  async cancelarDitado() {
-    await ditado().cancelar();
+  stopDictation: () => dictation().stop(),
+  async cancelDictation() {
+    await dictation().cancel();
     return null;
   },
-  async atualizacao() {
-    const pronta = PASTA_DO_APP ? disponivel(PASTA_DO_APP, app.getVersion()) : null;
-    // O motivo foi gravado em português por outro processo, que não conhece a língua escolhida.
-    const falha = pronta?.falha && lingua() !== 'pt-BR' ? tr('A troca dos arquivos não terminou. A versão atual continua funcionando.') : (pronta?.falha ?? null);
-    const daInternet = pronta ? null : await procurarNaInternet();
-    const mb = daInternet && baixado?.versao !== daInternet.versao ? Math.max(1, Math.round(daInternet.tamanho / 1024 / 1024)) : null;
-    const resposta = { nova: pronta?.versao ?? daInternet?.versao ?? null, mb, falha, entrou };
-    entrou = null;
-    return resposta;
+  async update() {
+    const readyVersion = APP_FOLDER ? available(APP_FOLDER, app.getVersion()) : null;
+    const failure = readyVersion?.failure ? "The files couldn't be replaced. The current version still works." : null;
+    const fromInternet = readyVersion ? null : await findOnline();
+    const mb = fromInternet && downloaded?.version !== fromInternet.version ? Math.max(1, Math.round(fromInternet.size / 1024 / 1024)) : null;
+    const answer = { next: readyVersion?.version ?? fromInternet?.version ?? null, mb, failure, justUpdated };
+    justUpdated = null;
+    return answer;
   },
-  async baixarAtualizacao() {
-    if (!FONTE || !lancamento || baixando) throw new Falha('atualizacao', tr('A versão nova não está mais disponível.'));
-    const { versao } = lancamento;
-    baixando = true;
+  async downloadUpdate() {
+    if (!SOURCE || !release || downloading) throw new Failure('update', 'The new version is no longer available.');
+    const { version } = release;
+    downloading = true;
     try {
-      baixado = { versao, arquivo: await baixar(lancamento, FONTE, BAIXADOS, buscar, (porcento) => janela?.webContents.send('baixando', porcento)) };
+      downloaded = { version, file: await download(release, SOURCE, DOWNLOADS, fetcher, (percent) => mainWindow?.webContents.send('downloading', percent)) };
     } catch (e) {
-      if (e instanceof Adulterado) throw new Falha('atualizacao', tr('O arquivo baixado não passou na conferência de segurança e foi apagado. Nada foi instalado.'));
-      if (e instanceof SemInternet) throw new Falha('atualizacao', tr('O download parou. Confira a internet e tente de novo.'));
-      throw new Falha('atualizacao', tr('Não consegui gravar o arquivo. Confira o espaço no disco e tente de novo.'));
+      if (e instanceof Tampered) throw new Failure('update', 'The downloaded file failed the security check and was deleted. Nothing was installed.');
+      if (e instanceof Offline) throw new Failure('update', 'The download stopped. Check your internet connection and try again.');
+      throw new Failure('update', "Couldn't save the file. Check your disk space and try again.");
     } finally {
-      baixando = false;
+      downloading = false;
     }
     return null;
   },
-  async atualizar() {
-    tradutor.exigirLivre();
-    if (baixado && !(PASTA_DO_APP && disponivel(PASTA_DO_APP, app.getVersion()))) {
+  async installUpdate() {
+    promptBuilder.requireIdle();
+    if (downloaded && !(APP_FOLDER && available(APP_FOLDER, app.getVersion()))) {
       try {
-        await instalar(baixado.arquivo);
+        await runInstaller(downloaded.file);
       } catch {
-        baixado = null;
-        throw new Falha('atualizacao', tr('O Windows não deixou abrir a versão nova. A versão atual continua funcionando.'));
+        downloaded = null;
+        throw new Failure('update', "Windows didn't allow the new version to open. The current version still works.");
       }
       setTimeout(() => app.quit(), 100);
       return null;
     }
-    if (!PASTA_DO_APP || !disponivel(PASTA_DO_APP, app.getVersion())) throw new Falha('atualizacao', tr('A versão nova não está mais disponível.'));
-    const args = process.argv.slice(1).filter((a) => a !== ENTROU && a !== INSTALADO);
+    if (!APP_FOLDER || !available(APP_FOLDER, app.getVersion())) throw new Failure('update', 'The new version is no longer available.');
+    const args = process.argv.slice(1).filter((a) => a !== JUST_UPDATED && a !== INSTALLED);
     try {
-      const novo = iniciar(path.join(pastaPronta(PASTA_DO_APP), EXE), PASTA_DO_APP, [APLICAR, '--', ...args]);
-      await once(novo, 'spawn');
-      novo.unref();
+      const fresh = launch(path.join(readyFolder(APP_FOLDER), EXE), APP_FOLDER, [APPLY, '--', ...args]);
+      await once(fresh, 'spawn');
+      fresh.unref();
     } catch {
-      throw new Falha('atualizacao', tr('O Windows não deixou abrir a versão nova. A versão atual continua funcionando.'));
+      throw new Failure('update', "Windows didn't allow the new version to open. The current version still works.");
     }
-    // Deixa a resposta chegar à tela antes de fechar.
+    // Lets the answer reach the screen before closing.
     setTimeout(() => app.quit(), 300);
     return null;
   },
 };
 
-function registrarCanais(): void {
-  for (const [nome, tratar] of Object.entries(tratadores)) {
-    ipcMain.handle(nome, async (evento: IpcMainInvokeEvent, ...args: unknown[]): Promise<Resposta<unknown>> => {
-      if (!janela || evento.senderFrame !== janela.webContents.mainFrame) throw new Error('origem não autorizada');
+function registerChannels(): void {
+  for (const [name, handle] of Object.entries(handlers)) {
+    ipcMain.handle(name, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<Reply<unknown>> => {
+      if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('origin not allowed');
       try {
-        return { ok: true, dados: await tratar(...args) };
+        return { ok: true, data: await handle(...args) };
       } catch (e) {
-        return { ok: false, erro: paraErroApp(e) };
+        return { ok: false, error: toAppError(e) };
       }
     });
   }
 }
 
-/** Cor da janela antes de a tela carregar: as mesmas de temas.ts. */
-const corDeFundo = () => (nativeTheme.shouldUseDarkColors ? '#11171d' : '#e9eef2');
+/** Window color before the screen loads: the same as in themes.ts. */
+const backgroundOf = () => (nativeTheme.shouldUseDarkColors ? '#11171d' : '#e9eef2');
 
-function criarJanela(): void {
-  janela = new BrowserWindow({
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
     title: `Wish Prompt ${app.getVersion()}`,
     width: 1360,
     height: 860,
     minWidth: 720,
     minHeight: 560,
     show: false,
-    backgroundColor: corDeFundo(),
+    backgroundColor: backgroundOf(),
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -563,67 +575,66 @@ function criarJanela(): void {
       webSecurity: true,
     },
   });
-  // Mantém a versão no título: é como conferir se uma atualização entrou.
-  janela.on('page-title-updated', (e) => e.preventDefault());
-  janela.once('ready-to-show', () => {
-    janela?.show();
-    void limparPronta();
+  // Keeps the version in the title: that's how to check whether an update went in.
+  mainWindow.on('page-title-updated', (e) => e.preventDefault());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    void cleanReady();
     try {
-      limparBaixados(BAIXADOS, app.getVersion());
+      cleanDownloads(DOWNLOADS, app.getVersion());
     } catch {
-      // O instalador ainda pode estar fechando. Tenta de novo na próxima abertura.
+      // The installer may still be closing. Tries again the next time the app opens.
     }
   });
-  janela.on('closed', () => { janela = null; });
-  janela.webContents.on('render-process-gone', () => void ditado().cancelar());
-  janela.webContents.on('will-navigate', (e) => e.preventDefault());
-  janela.webContents.on('will-redirect', (e) => e.preventDefault());
-  janela.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.webContents.on('render-process-gone', () => void dictation().cancel());
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
+  mainWindow.webContents.on('will-redirect', (e) => e.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-  const desenvolvimento = process.env.ELECTRON_RENDERER_URL;
-  if (!app.isPackaged && desenvolvimento) void janela.loadURL(desenvolvimento);
-  else void janela.loadFile(path.join(import.meta.dirname, '../renderer/index.html'));
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (!app.isPackaged && devUrl) void mainWindow.loadURL(devUrl);
+  else void mainWindow.loadFile(path.join(import.meta.dirname, '../renderer/index.html'));
 }
 
-if (process.argv.includes(APLICAR)) {
-  trocarVersao();
+if (process.argv.includes(APPLY)) {
+  swapVersion();
   app.exit();
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (janela?.isMinimized()) janela.restore();
-    janela?.focus();
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
   });
   app.on('window-all-closed', () => app.quit());
-  let saindo = false;
+  let quitting = false;
   app.on('will-quit', (e) => {
-    // A janela já sumiu. Só o app.exit() abaixo encerra de verdade.
+    // The window is already gone. Only the app.exit() below really quits.
     e.preventDefault();
-    if (saindo) return;
-    saindo = true;
-    const ditadoFechou = ditadoClaude.encerrarAoSair();
-    ditadoChatgpt.encerrar();
-    encerrarLogin();
-    encerrarAoSair();
-    void ditadoFechou.finally(() => app.exit());
+    if (quitting) return;
+    quitting = true;
+    const dictationClosed = claudeDictation.shutDownOnQuit();
+    chatgptDictation.shutDown();
+    endLogin();
+    shutDownOnQuit();
+    void dictationClosed.finally(() => app.exit());
   });
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    // A única permissão é o microfone, e só para a tela do app. Câmera e o resto continuam negados.
-    session.defaultSession.setPermissionRequestHandler((wc, permissao, responder, pedido) => {
-      const tipos = 'mediaTypes' in pedido ? pedido.mediaTypes : undefined;
-      responder(permissao === 'media' && wc === janela?.webContents && pedido.isMainFrame && tipos?.length === 1 && tipos[0] === 'audio');
+    // The only permission is the microphone, and only for the app's screen. The camera and the rest stay denied.
+    session.defaultSession.setPermissionRequestHandler((wc, permission, submitAnswers, request) => {
+      const kinds = 'mediaTypes' in request ? request.mediaTypes : undefined;
+      submitAnswers(permission === 'media' && wc === mainWindow?.webContents && request.isMainFrame && kinds?.length === 1 && kinds[0] === 'audio');
     });
-    session.defaultSession.setPermissionCheckHandler((wc, permissao, _origem, pedido) => permissao === 'media' && wc === janela?.webContents && pedido.isMainFrame && pedido.mediaType === 'audio');
-    const { tema } = preferencias();
-    // A tela é só em inglês. O português fica para os testes, que conferem os textos-chave do código.
-    if (!app.isPackaged && process.env.WISH_PROMPT_LINGUA === 'pt-BR') definirLingua('pt-BR');
-    if (tema) nativeTheme.themeSource = tema;
-    // Uma cópia aberta em outro programa fica para a próxima vez.
-    void fs.promises.rm(ANEXOS, { recursive: true, force: true }).catch(() => undefined);
-    registrarCanais();
-    criarJanela();
-    ligarDitado();
+    session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, request) => permission === 'media' && wc === mainWindow?.webContents && request.isMainFrame && request.mediaType === 'audio');
+    convertUserData(app.getPath('userData'));
+    const { theme } = preferences();
+    if (theme) nativeTheme.themeSource = theme;
+    // A copy open in another program is left for next time.
+    void fs.promises.rm(ATTACHMENTS, { recursive: true, force: true }).catch(() => undefined);
+    registerChannels();
+    createWindow();
+    startDictation();
   });
 }
