@@ -54,7 +54,13 @@ const api: Api & Avisos = {
     return () => void ipcRenderer.removeListener('ditado', receber);
   },
   atualizacao: () => ipcRenderer.invoke('atualizacao'),
+  baixarAtualizacao: () => ipcRenderer.invoke('baixarAtualizacao'),
   atualizar: () => ipcRenderer.invoke('atualizar'),
+  ouvirDownload(avisar) {
+    const receber = (_: unknown, porcento: number) => avisar(porcento);
+    ipcRenderer.on('baixando', receber);
+    return () => void ipcRenderer.removeListener('baixando', receber);
+  },
 };
 
 contextBridge.exposeInMainWorld('wishPrompt', api);

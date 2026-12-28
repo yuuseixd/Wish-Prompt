@@ -204,6 +204,8 @@ export const LINHA_COMPARTILHAR = `@${PASTA_DO_CONTEXTO}/CONTEXTO.md`;
 export interface Atualizacao {
   /** Versão pronta para entrar. Null quando o app está em dia. */
   nova: string | null;
+  /** Quanto falta baixar da internet. Null quando já está neste computador. */
+  mb: number | null;
   /** Por que a última tentativa não entrou. */
   falha: string | null;
   /** Versão que acabou de entrar, informada uma vez. */
@@ -347,6 +349,8 @@ export interface Api {
   pararDitado(): Promise<Resposta<string>>;
   cancelarDitado(): Promise<Resposta<null>>;
   atualizacao(): Promise<Resposta<Atualizacao>>;
+  /** Traz da internet e confere a assinatura. O app continua em uso. */
+  baixarAtualizacao(): Promise<Resposta<null>>;
   /** Fecha o app, troca os arquivos e abre a versão nova. */
   atualizar(): Promise<Resposta<null>>;
 }
@@ -354,4 +358,6 @@ export interface Api {
 export interface Avisos {
   /** Devolve a função que para de ouvir. */
   ouvirDitado(avisar: (evento: EventoDitado) => void): () => void;
+  /** Porcentagem já baixada da versão nova. */
+  ouvirDownload(avisar: (porcento: number) => void): () => void;
 }

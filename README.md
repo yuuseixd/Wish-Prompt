@@ -60,13 +60,17 @@ You can also install from the terminal, with the same command that [updates the 
 
 ## Updates
 
-New versions come out on the [Releases page](https://github.com/yuuseixd/Wish-Prompt/releases), each with its notes, its installer and the installer's SHA-256. The app doesn't check for updates by itself yet, and nothing is ever installed without you asking. To get an email when a version comes out, choose **Watch**, **Custom**, **Releases** at the top of this page.
+When a new version is published here, the app tells you. It asks GitHub for the latest version when it opens and about once an hour while it's in use, and shows a bar at the top with **Update now** and **Later**. Nothing is downloaded or installed until you choose **Update now**.
 
-Close Wish Prompt before updating. Each update downloads the full installer, about 115 MB. Your settings, projects and history are kept, because they live outside the program folder.
+Then the app downloads the new installer, about 115 MB, while you keep working. It checks that the file was signed with the author's update key, which isn't stored on GitHub, and refuses any file that wasn't. Then it closes, installs the new version and opens again.
+
+In-app updates start with version 0.19.0. If you have an older version, update once with one of the options below.
+
+Your settings, projects and history are kept, because they live outside the program folder. What changed in each version is on the [Releases page](https://github.com/yuuseixd/Wish-Prompt/releases).
 
 ### Update from the terminal
 
-Open PowerShell and run:
+Close Wish Prompt, open PowerShell and run:
 
 ```powershell
 irm https://raw.githubusercontent.com/yuuseixd/Wish-Prompt/main/update.ps1 | iex
@@ -78,7 +82,7 @@ This command runs a script from the internet, so read [the script](update.ps1) f
 
 ### Update with the installer
 
-Download the new `Wish-Prompt-Setup-<version>.exe` from the [latest release](https://github.com/yuuseixd/Wish-Prompt/releases/latest) and run it. It replaces the old version.
+Download the new `Wish-Prompt-Setup-<version>.exe` from the [latest release](https://github.com/yuuseixd/Wish-Prompt/releases/latest) and run it with the app closed. It replaces the old version.
 
 ### Update from source
 
@@ -118,7 +122,7 @@ Dictation shows the words as you speak and follows the AI you chose. With Claude
 - Your requests and the project excerpts needed to answer them are sent to the AI you chose, through your own account, and they use your plan's limits.
 - `.env` files, keys and certificates are off limits. Claude Code is told not to read them. Codex has no access to your project at all: it can only ask the app for a file, and the app refuses those.
 - The ChatGPT sign-in belongs to this app only. Your personal Codex settings and instructions are not used or changed.
-- Requests, answers and history stay on your computer. The app has no server and collects no usage data.
+- Requests, answers and history stay on your computer. The app has no server and collects no usage data. To look for updates, it asks GitHub for the latest version and sends nothing about you or your projects.
 
 ## Tests
 

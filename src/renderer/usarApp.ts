@@ -46,9 +46,11 @@ export function usarApp() {
   const [bloqueio, setBloqueio] = useState<ErroApp | null>(null);
   const [entrando, setEntrando] = useState(false);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
-  const [atualizacao, setAtualizacao] = useState<Atualizacao>({ nova: null, falha: null, entrou: null });
+  const [atualizacao, setAtualizacao] = useState<Atualizacao>({ nova: null, mb: null, falha: null, entrou: null });
   const [adiada, setAdiada] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
+  /** Porcentagem do download em andamento. */
+  const [baixado, setBaixado] = useState<number | null>(null);
 
   const [idioma, setIdioma] = useState<Idioma>(IDIOMA_PADRAO);
 
@@ -105,7 +107,14 @@ export function usarApp() {
     });
     procurar();
     window.addEventListener('focus', procurar);
-    return () => window.removeEventListener('focus', procurar);
+    // Para quem deixa o app aberto o dia todo.
+    const relogio = setInterval(procurar, 10 * 60_000);
+    const pararDeOuvir = api.ouvirDownload(setBaixado);
+    return () => {
+      window.removeEventListener('focus', procurar);
+      clearInterval(relogio);
+      pararDeOuvir();
+    };
   }, []);
 
   const analisadoEm = projeto?.contexto?.analisadoEm;
@@ -222,6 +231,9 @@ export function usarApp() {
     perguntar: () => setDialogo({ tipo: 'voz' }),
   });
 
+  /** O valor de agora, para quem começou antes de ele mudar. */
+  const ocupado = useRef(false);
+  ocupado.current = !!tarefa || !!fala.voz;
   const podeTraduzir = !fala.voz && !tarefa && conhecido && !!rascunho && !rascunho.interpretacao && rascunho.pedido.trim() !== '';
   const traduzir = async () => {
     if (!podeTraduzir) return;
@@ -233,14 +245,23 @@ export function usarApp() {
   };
 
   return {
-    ...fala, ia, livre, conhecido, conta, bloqueio, entrando, falas, idioma, atualizacao, adiada, atualizando, pronto, projeto, recentes, conferencia, rascunho, trocando, revisando, tarefa, erro, aviso, dialogo, podeTraduzir,
+    ...fala, ia, livre, conhecido, conta, bloqueio, entrando, falas, idioma, atualizacao, adiada, atualizando, baixado, pronto, projeto, recentes, conferencia, rascunho, trocando, revisando, tarefa, erro, aviso, dialogo, podeTraduzir,
     setAviso, setDialogo,
     fecharErro: () => setErro(null),
     /** Vale até fechar o app. */
     adiarAtualizacao: () => setAdiada(true),
     async atualizar() {
       setAtualizando(true);
-      const r = await api.atualizar();
+      let r: Resposta<null> = { ok: true, dados: null };
+      if (atualizacao.mb) {
+        setBaixado(0);
+        r = await api.baixarAtualizacao();
+        setBaixado(null);
+        if (r.ok) setAtualizacao((a) => ({ ...a, mb: null, falha: null }));
+      }
+      // Uma tarefa começou durante o download: fica pronto para o próximo clique, sem fechar o app no meio.
+      if (r.ok && ocupado.current) return setAtualizando(false);
+      if (r.ok) r = await api.atualizar();
       if (r.ok) return; // o app está fechando
       setAtualizando(false);
       setAtualizacao((a) => ({ ...a, falha: r.erro.mensagem }));

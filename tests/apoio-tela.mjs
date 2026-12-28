@@ -185,6 +185,8 @@ export async function abrir() {
       const { result } = await cmd('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(FOTOS, `${nome}.png`), Buffer.from(result.data, 'base64'));
     },
+    /** Quando o app fecha sozinho. */
+    fechou: () => new Promise((r) => processo.once('exit', r)),
     fechar: async () => {
       await conferirNomes();
       const saiu = new Promise((r) => processo.once('exit', r));

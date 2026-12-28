@@ -1,7 +1,7 @@
 {
   "name": "wish-prompt",
   "productName": "Wish Prompt",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Turns rough ideas into clear, ready-to-use prompts for AI coding agents.",
   "author": "Andre Matias",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "atualizar": "node scripts/atualizar.ts",
     "tipos": "tsc --noEmit",
     "test": "vitest run",
-    "test:tela": "electron-vite build && node tests/tela.mjs && node tests/tela-login.mjs && node tests/tela-ingles.mjs && node tests/tela-chatgpt.mjs",
+    "test:tela": "electron-vite build && node tests/tela.mjs && node tests/tela-login.mjs && node tests/tela-ingles.mjs && node tests/tela-chatgpt.mjs && node tests/tela-atualizacao.mjs",
     "prova": "node scripts/fase0-prova.mjs",
     "avaliar": "node evals/avaliar.mjs"
   },

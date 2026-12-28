@@ -8,13 +8,15 @@ const botao = { minHeight: 34, borderColor: 'currentColor', bgcolor: 'transparen
 
 /** Faixa em cores invertidas: chama atenção sem disputar com a cor do próximo passo. */
 export function AvisoAtualizacao({ t }: { t: AppUI }) {
-  const { nova, falha } = t.atualizacao;
+  const { nova, mb, falha } = t.atualizacao;
   if (!nova || t.adiada) return null;
-  const detalhe = t.atualizando
+  const detalhe = t.baixado !== null
+    ? tr('Baixando: {porcento}%. Você pode continuar usando o app.', { porcento: String(t.baixado) })
+    : t.atualizando
     ? tr('O app vai fechar e abrir de novo sozinho.')
     : t.tarefa || t.voz
       ? tr('Você pode atualizar quando a tarefa atual terminar.')
-      : (falha ?? tr('O app fecha e abre de novo em alguns segundos. Seus pedidos ficam guardados.'));
+      : (falha ?? (mb ? tr('O app baixa {mb} MB, fecha e abre de novo. Seus pedidos ficam guardados.', { mb: String(mb) }) : tr('O app fecha e abre de novo em alguns segundos. Seus pedidos ficam guardados.')));
   return (
     <Box component="section" aria-label={tr('Atualização do app')} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, px: 2, py: 1, bgcolor: 'text.primary', color: 'background.default' }}>
       <Typography role="status" sx={{ flex: '1 1 320px', minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' }}>

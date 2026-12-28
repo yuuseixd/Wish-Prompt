@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -17,6 +17,7 @@ import { DitadoChatgpt } from './ditadoChatgpt';
 import { Falha, paraErroApp } from './erros';
 import { copiarImagens, imagensDoPrompt, porNaAreaDeTransferencia } from './imagens';
 import { cancelarLogin, encerrarLogin, entrar, sair } from './login';
+import { Adulterado, baixar, limparBaixados, OFICIAL, procurar, SemInternet, type Fonte, type Lancamento } from './novaVersao';
 import { avisoPastaAmpla, normalizarPasta } from './pasta';
 import { encerrarAoSair } from './processo';
 import { Projetos } from './projetos';
@@ -63,7 +64,49 @@ const ditado = () => (iaEscolhida() === 'chatgpt' ? ditadoChatgpt : ditadoClaude
 const PASTA_DO_APP = app.isPackaged ? path.dirname(process.execPath) : (process.env.WISH_PROMPT_PASTA_DO_APP ?? '');
 const APLICAR = '--aplicar-atualizacao';
 const ENTROU = '--atualizado';
-let entrou = process.argv.includes(ENTROU) ? app.getVersion() : null;
+/** O instalador passa esta opção ao app que ele abre depois de atualizar. */
+const INSTALADO = '--updated';
+let entrou = process.argv.includes(ENTROU) || process.argv.includes(INSTALADO) ? app.getVersion() : null;
+
+/** De onde vêm as versões novas. Rodando do código, só o teste de tela aponta para um servidor falso. */
+const FONTE: Fonte | null = app.isPackaged ? OFICIAL : (JSON.parse(process.env.WISH_PROMPT_LANCAMENTOS ?? 'null') as Fonte | null);
+const BAIXADOS = emUserData('atualizacao');
+const buscar = (endereco: string, opcoes: RequestInit) => net.fetch(endereco, { ...opcoes, credentials: 'omit' });
+let lancamento: Lancamento | null = null;
+let proximaConsulta = 0;
+/** Instalador já conferido, com a versão dele. */
+let baixado: { versao: string; arquivo: string } | null = null;
+let baixando = false;
+
+/** Pergunta ao GitHub no máximo uma vez por hora. Sem internet, tenta de novo em cinco minutos e não incomoda ninguém. */
+async function procurarNaInternet(): Promise<Lancamento | null> {
+  if (!FONTE || baixando || Date.now() < proximaConsulta) return lancamento;
+  proximaConsulta = Date.now() + 60 * 60_000;
+  try {
+    lancamento = await procurar(FONTE, app.getVersion(), buscar);
+  } catch {
+    proximaConsulta = Date.now() + 5 * 60_000;
+  }
+  return lancamento;
+}
+
+/** Fecha o app e deixa o instalador trocar tudo e abrir a versão nova. */
+async function instalar(arquivo: string): Promise<void> {
+  // O ditado precisa terminar antes: o instalador força o fechamento de quem demora.
+  await ditadoClaude.encerrarAoSair();
+  // O teste de tela anota o que seria executado.
+  const anotar = process.env.WISH_PROMPT_INSTALADOR;
+  const opcoes = [INSTALADO, '/S', '--force-run'];
+  if (!app.isPackaged && anotar) return fs.writeFileSync(anotar, JSON.stringify([arquivo, ...opcoes]));
+  try {
+    const instalador = iniciar(arquivo, path.dirname(arquivo), opcoes);
+    await once(instalador, 'spawn');
+    instalador.unref();
+  } catch (e) {
+    ligarDitado();
+    throw e;
+  }
+}
 
 function iniciar(exe: string, pasta: string, args: string[]) {
   return spawn(exe, args, { cwd: pasta, detached: true, stdio: 'ignore', shell: false });
@@ -435,18 +478,45 @@ const tratadores: Tratadores = {
     await ditado().cancelar();
     return null;
   },
-  atualizacao() {
+  async atualizacao() {
     const pronta = PASTA_DO_APP ? disponivel(PASTA_DO_APP, app.getVersion()) : null;
     // O motivo foi gravado em português por outro processo, que não conhece a língua escolhida.
     const falha = pronta?.falha && lingua() !== 'pt-BR' ? tr('A troca dos arquivos não terminou. A versão atual continua funcionando.') : (pronta?.falha ?? null);
-    const resposta = { nova: pronta?.versao ?? null, falha, entrou };
+    const daInternet = pronta ? null : await procurarNaInternet();
+    const mb = daInternet && baixado?.versao !== daInternet.versao ? Math.max(1, Math.round(daInternet.tamanho / 1024 / 1024)) : null;
+    const resposta = { nova: pronta?.versao ?? daInternet?.versao ?? null, mb, falha, entrou };
     entrou = null;
     return resposta;
   },
+  async baixarAtualizacao() {
+    if (!FONTE || !lancamento || baixando) throw new Falha('atualizacao', tr('A versão nova não está mais disponível.'));
+    const { versao } = lancamento;
+    baixando = true;
+    try {
+      baixado = { versao, arquivo: await baixar(lancamento, FONTE, BAIXADOS, buscar, (porcento) => janela?.webContents.send('baixando', porcento)) };
+    } catch (e) {
+      if (e instanceof Adulterado) throw new Falha('atualizacao', tr('O arquivo baixado não passou na conferência de segurança e foi apagado. Nada foi instalado.'));
+      if (e instanceof SemInternet) throw new Falha('atualizacao', tr('O download parou. Confira a internet e tente de novo.'));
+      throw new Falha('atualizacao', tr('Não consegui gravar o arquivo. Confira o espaço no disco e tente de novo.'));
+    } finally {
+      baixando = false;
+    }
+    return null;
+  },
   async atualizar() {
     tradutor.exigirLivre();
+    if (baixado && !(PASTA_DO_APP && disponivel(PASTA_DO_APP, app.getVersion()))) {
+      try {
+        await instalar(baixado.arquivo);
+      } catch {
+        baixado = null;
+        throw new Falha('atualizacao', tr('O Windows não deixou abrir a versão nova. A versão atual continua funcionando.'));
+      }
+      setTimeout(() => app.quit(), 100);
+      return null;
+    }
     if (!PASTA_DO_APP || !disponivel(PASTA_DO_APP, app.getVersion())) throw new Falha('atualizacao', tr('A versão nova não está mais disponível.'));
-    const args = process.argv.slice(1).filter((a) => a !== ENTROU);
+    const args = process.argv.slice(1).filter((a) => a !== ENTROU && a !== INSTALADO);
     try {
       const novo = iniciar(path.join(pastaPronta(PASTA_DO_APP), EXE), PASTA_DO_APP, [APLICAR, '--', ...args]);
       await once(novo, 'spawn');
@@ -498,6 +568,11 @@ function criarJanela(): void {
   janela.once('ready-to-show', () => {
     janela?.show();
     void limparPronta();
+    try {
+      limparBaixados(BAIXADOS, app.getVersion());
+    } catch {
+      // O instalador ainda pode estar fechando. Tenta de novo na próxima abertura.
+    }
   });
   janela.on('closed', () => { janela = null; });
   janela.webContents.on('render-process-gone', () => void ditado().cancelar());
