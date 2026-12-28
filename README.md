@@ -56,7 +56,39 @@ Get-FileHash .\Wish-Prompt-Setup-<version>.exe
 
 If you'd rather not run an unsigned file, build it from source.
 
-The app doesn't look for updates on the internet yet. To update, download the new installer and run it. Your projects and history are kept.
+You can also install from the terminal, with the same command that [updates the app](#update-from-the-terminal).
+
+## Updates
+
+New versions come out on the [Releases page](https://github.com/yuuseixd/Wish-Prompt/releases), each with its notes, its installer and the installer's SHA-256. The app doesn't check for updates by itself yet, and nothing is ever installed without you asking. To get an email when a version comes out, choose **Watch**, **Custom**, **Releases** at the top of this page.
+
+Close Wish Prompt before updating. Each update downloads the full installer, about 115 MB. Your settings, projects and history are kept, because they live outside the program folder.
+
+### Update from the terminal
+
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/yuuseixd/Wish-Prompt/main/update.ps1 | iex
+```
+
+[`update.ps1`](update.ps1) compares your version with the latest release and stops if you already have it. Otherwise it downloads the installer from this repository, checks its SHA-256, installs it for your user and opens the app. If the app is open, it asks you to close it and changes nothing. It never asks for administrator rights.
+
+This command runs a script from the internet, so read [the script](update.ps1) first if you want to know exactly what it does.
+
+### Update with the installer
+
+Download the new `Wish-Prompt-Setup-<version>.exe` from the [latest release](https://github.com/yuuseixd/Wish-Prompt/releases/latest) and run it. It replaces the old version.
+
+### Update from source
+
+If you run the app from source, get the new code in the project folder:
+
+```bash
+git pull
+npm install
+npm run dev
+```
 
 ## Run it from source
 
