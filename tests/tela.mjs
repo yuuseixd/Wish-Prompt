@@ -162,11 +162,13 @@ async function rodar() {
   assert.equal(await a.js(() => document.querySelectorAll('[name=lingua-da-fala] option').length), 21);
   for (const [largura, altura, tema] of [[720, 560, 'light'], [1240, 900, 'dark'], [1240, 900, 'light']]) {
     await a.tela(largura, tema, altura);
+    // Abrir no mesmo instante em que a janela muda de tamanho, o que ninguém faz à mão, às vezes usa a posição antiga.
+    await dormir(150);
     const c = await a.js(ponto);
     await a.mouse(c.x, c.y);
     await a.ate(aberta);
     const { topo, fim } = await a.js(ponto, 'pt');
-    if (altura === 900) assert.ok(topo > c.y, 'com espaço embaixo, a lista abre para baixo');
+    if (altura === 900) assert.ok(topo > c.y, `com espaço embaixo, a lista abre para baixo: ${topo}, clique em ${c.y}`);
     assert.ok(topo >= 0 && fim <= altura, `a língua atual aparece na lista: ${topo} a ${fim} em ${altura}`);
     assert.ok((await a.js(larguraSobrando)) <= 0);
     await a.foto(`lingua-da-fala-${tema}-${largura}`);

@@ -62,7 +62,7 @@ You can also install from the terminal, with the same command that [updates the 
 
 When a new version is published here, the app tells you. It asks GitHub for the latest version when it opens and about once an hour while it's in use, and shows a bar at the top with **Update now** and **Later**. Nothing is downloaded or installed until you choose **Update now**.
 
-Then the app downloads the new installer, about 115 MB, while you keep working. It checks that the file was signed with the author's update key, which isn't stored on GitHub, and refuses any file that wasn't. Then it closes, installs the new version and opens again.
+Then the app downloads the new installer, about 110 MB, while you keep working. It checks that the file was signed with the author's update key, which isn't stored on GitHub, and refuses any file that wasn't. Then it closes, installs the new version and opens again.
 
 In-app updates start with version 0.19.0. If you have an older version, update once with one of the options below.
 
