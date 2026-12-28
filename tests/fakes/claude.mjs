@@ -17,6 +17,10 @@ const withLanguage = (s) => (args.join(' ').includes('request_language') ? { req
 const output = () => withLanguage((args.join(' ').includes('"fidelity"') && file.judge) || (args.join(' ').includes('"parts"') && file.suggestions && withSuggestions(file.generation)) || (args.join(' ').includes('"parts"') && file.generation) || (file.output ?? JSON.parse(process.env.FAKE_OUTPUT)));
 const emit = (e) => process.stdout.write(`${JSON.stringify(e)}\n`);
 
+if (args[0] === '--version') {
+  if (scenario !== 'mute') process.stdout.write(`${scenario === 'ancient' ? '2.1.200' : '2.1.357'} (Claude Code)\n`);
+  process.exit(scenario === 'mute' ? 9 : 0);
+}
 // account.json keeps who signed in. The sign-in waits for the "browser" file, as the real one waits for the browser.
 const account = path.join(dir, 'account.json');
 if (args[0] === 'auth' && args[1] === 'login') {
@@ -80,6 +84,16 @@ const scenarios = {
   key: () => { init({ apiKeySource: 'apiKeyHelper' }); setInterval(() => {}, 1000); },
   keyOk: () => { init({ apiKeySource: '/login managed key' }); wasSuccessful(output()); },
   sonnet: () => { init({ model: 'claude-sonnet-5-6[1m]' }); wasSuccessful(output(), 'claude-sonnet-5-6'); },
+  // Announces the model it was asked for, as the real one does with an alias or a full name.
+  asked: () => {
+    const asked = args[args.indexOf('--model') + 1];
+    const model = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2', default: 'claude-opus-5-6' }[asked.replace(/\[.*$/, '')] ?? asked;
+    init({ model });
+    wasSuccessful(output(), process.env.FAKE_ANSWERED_BY || model.replace(/\[.*$/, ''));
+  },
+  refusedOption: () => { process.stderr.write("error: unknown option '--restricted'\n"); process.exitCode = 1; },
+  serverError: () => { init(); error('server_error', 500, 'API Error: 500 Internal server error'); },
+  closed: () => { process.exitCode = 7; },
   old: () => { init(); error('unknown', 400, 'Claude Code does not support this model. Run claude update.'); },
   otherModel: () => { init(); emit({ type: 'assistant', message: { model: 'claude-sonnet-5-6' } }); setInterval(() => {}, 1000); },
   signedOut: () => { init(); error('authentication_failed', null, 'Not logged in · Please run /login'); },

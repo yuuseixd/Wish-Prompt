@@ -5,7 +5,7 @@ import { scenario, turnedOn } from './dictation-support';
 it('a hook that does not respond keeps dictation from being ready, and "Speak" tries to open again', async () => {
   const { dictation, mutate } = scenario({ withoutHook: true });
   const error = await errorFrom(() => dictation.start());
-  expect(error).toMatchObject({ kind: 'dictation', message: "The hook that delivers the text to the app didn't respond." });
+  expect(error).toMatchObject({ kind: 'dictation', message: expect.stringContaining("isn't reaching the app") });
   expect(dictation.state.phase).toBe('failed');
   mutate({ speech: 'now it works' });
   await dictation.begin();

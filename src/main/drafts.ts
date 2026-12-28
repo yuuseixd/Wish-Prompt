@@ -4,7 +4,7 @@ import path from 'node:path';
 import { validAnswer } from '../shared/confirmation';
 import type { Archived, Choice, Draft, ItemAnswer } from '../shared/types';
 import { writeAtomic } from './file';
-import { Failure } from './errors';
+import { Failure, reasonOf } from './errors';
 import { interpretationSchema, isValid } from './schema';
 
 const fresh = (request = ''): Draft => ({ id: randomUUID(), request, interpretation: null, extra: null, answers: {}, versions: [] });
@@ -56,8 +56,8 @@ export class Drafts {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       writeAtomic(this.file(folder), JSON.stringify({ folder, draft }));
-    } catch {
-      throw new Failure('saving');
+    } catch (e) {
+      throw new Failure('saving', `The app couldn't save your request to disk. ${reasonOf(e) ?? ''} Copy what you wrote before closing.`.replace('  ', ' '));
     }
     return draft;
   }

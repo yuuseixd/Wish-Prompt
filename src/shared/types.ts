@@ -3,7 +3,7 @@
 export const AIS = { claude: 'Claude', chatgpt: 'ChatGPT' } as const;
 export type Ai = keyof typeof AIS;
 export const DEFAULT_AI: Ai = 'claude';
-export type AccountStatus = 'connected' | 'signed_out' | 'no_program' | 'outdated';
+export type AccountStatus = 'connected' | 'signed_out' | 'no_program' | 'outdated' | 'unusable';
 export const isAi = (v: unknown): v is Ai => typeof v === 'string' && Object.hasOwn(AIS, v);
 
 export interface Analysis {
@@ -241,6 +241,10 @@ export type ErrorKind =
   | 'microphone'
   | 'dictation'
   | 'images'
+  /** Claude Code or Codex is there, but it can't be used. */
+  | 'unusable'
+  /** Claude Code or Codex stopped in the middle of a request. */
+  | 'program'
   | 'other';
 
 export interface AppError {
@@ -249,6 +253,8 @@ export interface AppError {
   message: string;
   /** Command the person can copy and run in a terminal. */
   command?: string;
+  /** Technical lines, for whoever is helping: program, version, exit code. No Windows user name. */
+  details?: string;
 }
 
 /** Languages Claude dictation understands, according to the Claude Code documentation. ChatGPT's recognizes the language by itself. */

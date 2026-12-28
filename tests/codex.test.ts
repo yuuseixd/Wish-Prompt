@@ -63,8 +63,8 @@ describe('runWith', () => {
   });
 
   it.each([
-    ['limit', 'limit'], ['limitWithoutTime', 'limit'], ['withoutLogin', 'signed_out'], ['model', 'model'], ['network', 'network'], ['formatRejected', 'other'], ['dropped', 'other'],
-    ['withoutFormat', 'invalid_answer'], ['old', 'outdated'], ['mute', 'other'], ['withoutFields', 'other'],
+    ['limit', 'limit'], ['limitWithoutTime', 'limit'], ['withoutLogin', 'signed_out'], ['model', 'model'], ['network', 'network'], ['formatRejected', 'program'], ['dropped', 'program'],
+    ['withoutFormat', 'invalid_answer'], ['old', 'outdated'], ['mute', 'unusable'], ['withoutFields', 'unusable'],
   ])('%s becomes the error %s', async (scenario, kind) => {
     expect((await errorFrom(() => runWith(scenario))).kind).toBe(kind);
   });
@@ -83,8 +83,13 @@ describe('runWith', () => {
 
   it('the messages talk about ChatGPT, with the time when it comes', () => {
     expect(classifyCodex("You've hit your usage limit. Try again at 3:45 PM.").error.message).toContain('3:45 PM');
+    expect(classifyCodex('You have reached your limit').error.kind).toBe('limit');
     expect(classifyCodex('last status: 401 Unauthorized').error.title).toContain('ChatGPT');
-    expect(classifyCodex('last status: 503').error).toMatchObject({ kind: 'model', message: expect.stringContaining("your plan doesn't include it") });
+    expect(classifyCodex('last status: 503').error).toMatchObject({ kind: 'model', message: expect.stringContaining("OpenAI's servers failed (error 503)") });
+    expect(classifyCodex("The 'x' model is not supported when using Codex with a ChatGPT account.").error.message).toContain('/model');
+    expect(classifyCodex("error: unexpected argument '--no-subagents' found").error).toMatchObject({ kind: 'unusable', message: expect.stringContaining('--no-subagents') });
+    expect(classifyCodex('WARNING: some warning\nError: the disk is on fire').error.message).toBe('Codex said: Error: the disk is on fire');
+    expect(classifyCodex('', 5).error.message).toContain('exit code 5');
   });
 });
 
@@ -183,7 +188,7 @@ describe('login', () => {
     vi.stubEnv('FAKE_SCENARIO', 'key');
     expect((await errorFrom(() => verifyCodex(exe))).kind).toBe('signed_out');
     vi.stubEnv('FAKE_SCENARIO', 'unreadable');
-    expect((await errorFrom(() => verifyCodex(exe))).kind).toBe('other');
+    expect(await errorFrom(() => verifyCodex(exe))).toMatchObject({ kind: 'unusable', command: 'codex login status' });
   });
 
   it('declining and canceling leave no sign-in behind', async () => {

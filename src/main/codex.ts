@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import type { Execution, Executable } from './claude';
 import { Failure } from './errors';
 import { openReader, type ToolCall, type FileReader } from './reader';
 import { run } from './process';
+import { aboutProgram, askProgram, isBefore, readVersion, requireVersion, unknownFailure } from './program';
 import { isValid, type Schema } from './schema';
 
 /** The first version with --no-subagents and --web-search, which help keep Codex read-only. */
@@ -16,9 +17,6 @@ const KEY_VARIABLE = 'WISH_PROMPT_READER';
 const failure = (kind: ErrorKind, message?: string) => new Failure(kind, message, 'chatgpt');
 
 const PLATFORM = process.arch === 'arm64' ? ['codex-win32-arm64', 'aarch64-pc-windows-msvc'] : ['codex-win32-x64', 'x86_64-pc-windows-msvc'];
-
-const readVersion = (output: string) => /\b\d+\.\d+\.\d+/.exec(output)?.[0] ?? null;
-const isBefore = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0;
 
 /** With more than one Codex on the PC, the one in the terminal may be the old one. In a tie, the PATH order wins. */
 const newest = (matches: string[], version: (exe: string) => string | null) =>
@@ -132,37 +130,32 @@ export function pickModel(raw: string, chosen?: string): CodexModel | undefined 
 export const safeCatalog = (model: CodexModel): object => ({ models: [{ ...model, apply_patch_tool_type: null, shell_type: 'disabled', experimental_supported_tools: [] }] });
 
 /** Checks that this Codex will do, before spending any call. */
-async function checkCodex(exe: Executable): Promise<CodexModel> {
-  const [{ stdout: raw }, { stdout: about }] = await Promise.all([askQuestion(exe, ['debug', 'models', '--bundled']), askQuestion(exe, ['--version'])]);
-  const filePath = exe.command;
-  const version = readVersion(about);
-  if (!version) throw failure('other', `Codex didn't respond. An antivirus may be blocking this file: ${filePath}`);
-  const old = (message: string) => new Failure('outdated', message, 'chatgpt', /[\\/]node_modules[\\/]/.test(filePath) ? 'npm install -g @openai/codex@latest' : undefined);
-  if (isBefore(version, MINIMUM_VERSION)) throw old(`This PC has Codex ${version}, and the app needs ${MINIMUM_VERSION} or newer. Update it with the command below and click "Check again". It is at ${filePath}`);
+async function checkCodex(exe: Executable): Promise<{ model: CodexModel; version: string }> {
+  const [{ stdout: raw }, about] = await Promise.all([askQuestion(exe, ['debug', 'models', '--bundled']), askQuestion(exe, ['--version'])]);
+  const updateCommand = /[\\/]node_modules[\\/]/.test(exe.command) ? 'npm install -g @openai/codex@latest' : undefined;
+  const version = requireVersion('chatgpt', exe, about, MINIMUM_VERSION, updateCommand);
   const model = pickModel(raw, exe.model);
-  if (!model) throw old(`Codex ${version} doesn't have the model ${exe.model ?? '?'}, which is chosen in your Codex. Update it with the command below, or pick another with /model in Codex, and click "Check again".`);
+  if (!model) {
+    throw new Failure('outdated', exe.model ? `Codex ${version} doesn't have the model ${exe.model}, which is chosen in your Codex. Update it with the command below, or pick another with /model in Codex, and click "Check again".` : `Codex ${version} didn't list any model. Update it with the command below and click "Check again".`, 'chatgpt', updateCommand);
+  }
   // Without these fields there is no guarantee that the tools were turned off.
-  if (!('apply_patch_tool_type' in model) || !('shell_type' in model)) throw failure('other', `Codex ${version} changed its format, and the app can no longer limit what it does. Update Wish Prompt.`);
-  return model;
+  if (!('apply_patch_tool_type' in model) || !('shell_type' in model)) throw failure('unusable', `Codex ${version} changed its format, and the app can no longer limit what it does, so it won't use it. Look for a new version of Wish Prompt.`);
+  return { model, version };
 }
 
 /** Not every model accepts every level. */
 const acceptedEffort = ({ supported_reasoning_levels: levels, default_reasoning_level: fallback }: CodexModel, request: string) =>
   !levels || !fallback || levels.some((n) => n.effort === request) ? request : fallback;
 
-function askQuestion(exe: Executable, args: string[]): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    execFile(exe.command, [...exe.before, ...args], { cwd: os.tmpdir(), env: codexEnvironment(process.env, exe.home!), windowsHide: true, timeout: 20_000, maxBuffer: 32_000_000 }, (_error, stdout, stderr) => resolve({ stdout, stderr }));
-  });
-}
+const askQuestion = (exe: Executable, args: string[]) => askProgram(exe, args, codexEnvironment(process.env, exe.home!));
 
 /** Codex only says whether someone is signed in and how. It doesn't report the plan. */
 export async function verifyCodex(exe: Executable): Promise<Account> {
-  const [{ stdout, stderr }, model] = await Promise.all([askQuestion(exe, ['login', 'status', ...CODEX_LOGIN]), checkCodex(exe)]);
+  const [{ stdout, stderr, problem }, { model, version }] = await Promise.all([askQuestion(exe, ['login', 'status', ...CODEX_LOGIN]), checkCodex(exe)]);
   const state = `${stdout}\n${stderr}`;
   if (/logged in using chatgpt/i.test(state)) return { ai: 'chatgpt', billing: 'subscription', plan: null, model: model.display_name ?? model.slug };
   if (/not logged in|logged in using|api key/i.test(state)) throw failure('signed_out');
-  throw failure('other', "Codex didn't report whether you are signed in. Update Codex and try again.");
+  throw new Failure('unusable', 'Codex didn\'t report whether you are signed in. Run the command below in a terminal to see why, and click "Check again".', 'chatgpt', 'codex login status').note(problem, `Codex ${version}`, exe.command);
 }
 
 /** OpenAI only accepts a format where every field is required. What was optional now accepts null. */
@@ -187,16 +180,18 @@ interface HookEvent {
   item?: { type?: string; text?: string; server?: string; tool?: string };
 }
 
-export function classifyCodex(text: string): Failure {
-  if (/usage limit|usage_limit|rate.?limit|insufficient_quota|status:? 429/i.test(text)) {
+export function classifyCodex(text: string, code?: number | null): Failure {
+  if (/usage limit|usage_limit|(?:hit|reached) your .{0,20}limit|rate.?limit|insufficient_quota|status:? 429/i.test(text)) {
     const reported = /try again (?:at|in) ([^\n."]{1,60})/i.exec(text)?.[1]?.trim();
     return failure('limit', reported ? `Reset time reported by ChatGPT: ${reported}. Your request is still here.` : undefined);
   }
   if (/not logged in|sign in again|access token|\b401\b/i.test(text)) return failure('signed_out');
-  if (/at capacity|overloaded|not supported when using|model_not_found|does not exist|\b(404|5\d\d)\b/i.test(text)) return failure('model');
+  if (/at capacity|overloaded/i.test(text)) return failure('model', "This model is at capacity on OpenAI's servers right now. Your request is still here; try again in a few minutes, or pick another with /model in Codex.");
+  if (/not supported when using|model_not_found|does not exist|\b404\b/i.test(text)) return failure('model', "The model chosen in your Codex doesn't exist or isn't included in your ChatGPT plan. Pick another with /model in Codex and try again.");
+  const status = /\b5\d\d\b/.exec(text)?.[0];
+  if (status) return failure('model', `OpenAI's servers failed (error ${status}). This isn't a problem on your PC. Your request is still here; try again in a few minutes.`);
   if (/network|error sending request|dns|connect|stream disconnected|timed out/i.test(text)) return failure('network');
-  const summary = text.replace(/\s+/g, ' ').trim().slice(0, 200);
-  return failure('other', summary ? `Codex replied: ${summary}` : 'Codex closed without replying. Try again.');
+  return unknownFailure('chatgpt', text, code);
 }
 
 /** Shell, file editing and web search have other types. */
@@ -215,6 +210,7 @@ export async function runCodex(o: Execution): Promise<unknown> {
   const home = o.exe.home!;
   const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wish-prompt-'));
   let reader: FileReader | undefined;
+  let version = '';
   try {
     const keep = async (name: string, content: string) => {
       const file = path.join(temporary, name);
@@ -223,7 +219,9 @@ export async function runCodex(o: Execution): Promise<unknown> {
     };
     const empty = path.join(temporary, 'empty');
     await fs.promises.mkdir(empty);
-    const model = await checkCodex(o.exe);
+    const checked = await checkCodex(o.exe);
+    const { model } = checked;
+    version = checked.version;
     const catalog = await keep('catalog.json', JSON.stringify(safeCatalog(model)));
     const allowedTools: ToolCall[] = o.allowedTools === 'Read' ? ['read'] : ['read', 'list', 'search'];
     // Without a project there is no reader: Codex has nothing to open.
@@ -247,14 +245,17 @@ export async function runCodex(o: Execution): Promise<unknown> {
       minutes: o.minutes,
       signal: o.signal,
       handle(e, interrupt) {
-        if (e.item && !allowed(e.item)) interrupt(failure('other', "Codex tried to use a tool the app doesn't allow, so it was stopped. Update the app before trying again."));
+        if (e.item && !allowed(e.item)) interrupt(failure('program', "Codex tried to use a tool the app doesn't allow, so it was stopped. Update the app before trying again."));
         else if (e.type === 'item.completed' && e.item?.type === 'agent_message') answer = e.item.text ?? '';
         else if (e.type === 'turn.completed') complete = true;
         else if (e.type === 'turn.failed') error = e.error?.message ?? error;
         else if (e.type === 'error') error = e.message ?? error;
       },
       conclude(code, stderr) {
-        if (!complete || code !== 0) throw classifyCodex(error || stderr);
+        if (!complete || code !== 0) {
+          const text = (error || stderr).trim();
+          throw classifyCodex(text, code).note(code === null ? null : `Exit code ${code}`, text && `Answer: ${text.slice(-1000)}`);
+        }
         let data: unknown = null;
         try {
           data = JSON.parse(answer);
@@ -264,8 +265,10 @@ export async function runCodex(o: Execution): Promise<unknown> {
         if (!isValid(o.schema, data)) throw failure('invalid_answer');
         return data;
       },
-      notOpened: (disappeared) => (disappeared ? failure('not_installed') : failure('other', "Windows couldn't start Codex.")),
+      notOpened: (disappeared) => (disappeared ? failure('not_installed') : failure('unusable', `Windows couldn't start Codex. An antivirus may be blocking this file: ${o.exe.command}`)),
     });
+  } catch (e) {
+    throw version ? aboutProgram(e, 'chatgpt', o.exe, version, o.exe.model) : e;
   } finally {
     reader?.close();
     await fs.promises.rm(temporary, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);

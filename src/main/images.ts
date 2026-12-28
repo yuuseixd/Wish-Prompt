@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { itemsOf, textOf, valueFor } from '../shared/confirmation';
 import { NO_PROJECT, type Draft } from '../shared/types';
-import { Failure } from './errors';
+import { Failure, reasonOf } from './errors';
 
 const FORMAT = /\.(png|jpe?g|webp)$/i;
 const CITED = /[^\s"'`<>()[\]{}|*,;]+\.(?:png|jpe?g|webp)(?!\.?\w)/gi;
@@ -96,8 +96,8 @@ export function copyImages(destination: string, images: PromptImage[]): string[]
       fs.copyFileSync(image.file, copy);
       return copy;
     });
-  } catch {
-    throw new Failure('images');
+  } catch (e) {
+    throw new Failure('images', `The app couldn't copy the project images. ${reasonOf(e) ?? ''} The originals weren't changed.`.replace('  ', ' '));
   }
 }
 

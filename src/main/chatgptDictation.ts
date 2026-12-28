@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { DictationState, DictationEvent } from '../shared/types';
 import type { Executable } from './claude';
 import { codexEnvironment, classifyCodex, TURNED_OFF, CODEX_LOGIN, NO_TRACE, verifyCodex } from './codex';
-import { Failure } from './errors';
+import { Failure, reasonOf } from './errors';
 import { TASKKILL } from './process';
 
 const MAX_MINUTES = 10;
@@ -39,7 +39,8 @@ interface Call {
   timer: NodeJS.Timeout;
 }
 
-const failure = (message?: string) => new Failure('dictation', message, 'chatgpt');
+const failure = (message: string) => new Failure('dictation', message, 'chatgpt');
+const CLOSED = 'The Codex used for dictation closed. Click "Speak" to open it again.';
 const tidy = (text: string) => text.replace(/\s+/g, ' ').replace(/ ([,.;:!?])/g, '$1').trim();
 
 export class ChatgptDictation {
@@ -60,7 +61,7 @@ export class ChatgptDictation {
   start(): Promise<void> {
     if (this.startup) return this.startup;
     const startup = this.open().catch((e: unknown) => {
-      const error = e instanceof Failure ? e : failure("Codex didn't open for dictation.");
+      const error = e instanceof Failure ? e : failure(`Codex didn't open for dictation. ${reasonOf(e) ?? ''}`.trim());
       // If it was turned off while opening, that is not a failure.
       if (this.startup === startup) {
         this.shutDown();
@@ -99,7 +100,7 @@ export class ChatgptDictation {
   /** Called after the screen cut the microphone. Waits for the last words and returns the text. */
   async stop(): Promise<string> {
     const { call } = this;
-    if (!call) throw failure();
+    if (!call) throw failure('The recording had already ended. Click "Speak" to start again.');
     const startedAt = Date.now();
     while (this.call === call) {
       const now = Date.now();
@@ -134,9 +135,9 @@ export class ChatgptDictation {
     this.call = null;
     if (call) {
       clearTimeout(call.timer);
-      call.answer.reject(failure());
+      call.answer.reject(failure(CLOSED));
     }
-    for (const p of this.waiting.values()) p.reject(failure());
+    for (const p of this.waiting.values()) p.reject(failure(CLOSED));
     this.waiting.clear();
     if (proc?.pid && proc.exitCode === null) spawnSync(TASKKILL, ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
   }
@@ -233,7 +234,7 @@ export class ChatgptDictation {
     this.send({ id, method, params });
     const timer = setTimeout(() => {
       this.waiting.delete(id);
-      waiting.reject(failure("Codex didn't respond to dictation."));
+      waiting.reject(failure('Codex opened for dictation but took longer than 15 seconds to answer. Click "Speak" to try again.'));
     }, 15_000);
     return waiting.promise.finally(() => clearTimeout(timer));
   }

@@ -1,3 +1,5 @@
+import os from 'node:os';
+import { withoutPersonal } from '../shared/text';
 import type { AppError, Ai, ErrorKind } from '../shared/types';
 
 interface ErrorTexts { title: string; message: string; command?: string }
@@ -10,7 +12,7 @@ const TEXTS: Record<ErrorKind, ErrorTexts> = {
   },
   outdated: {
     title: 'This Claude Code is too old',
-    message: 'It doesn\'t know the chosen model yet. Update it with the command below and click "Check again".',
+    message: 'It doesn\'t know the model chosen in it yet. Update it with the command below and click "Check again".',
     command: 'claude update',
   },
   signed_out: {
@@ -53,7 +55,13 @@ const TEXTS: Record<ErrorKind, ErrorTexts> = {
   no_speech: { title: 'No speech detected', message: 'Check that the right microphone is selected in the Windows sound settings and try again.' },
   microphone: { title: "Couldn't use the microphone", message: 'Check the microphone and try again.' },
   images: { title: "Couldn't prepare the images", message: "The app couldn't copy the project images. The originals weren't changed. Try again." },
-  other: { title: 'Something went wrong', message: 'Try again.' },
+  unusable: {
+    title: "Claude Code can't be used right now",
+    message: 'Install it again with the command below and click "Check again".',
+    command: 'irm https://claude.ai/install.ps1 | iex',
+  },
+  program: { title: 'Claude Code stopped before finishing', message: 'It gave no reason. Your request is still here.' },
+  other: { title: 'Something went wrong', message: 'The app gave no reason for this error.' },
 };
 
 /** What changes when the AI is ChatGPT. */
@@ -68,6 +76,12 @@ const CHATGPT_TEXTS: Partial<Record<ErrorKind, ErrorTexts>> = {
     message: 'Update it with the command below and click "Check again".',
     command: 'irm https://chatgpt.com/codex/install.ps1 | iex',
   },
+  unusable: {
+    title: "Codex can't be used right now",
+    message: 'Install it again with the command below and click "Check again".',
+    command: 'irm https://chatgpt.com/codex/install.ps1 | iex',
+  },
+  program: { title: 'Codex stopped before finishing', message: 'It gave no reason. Your request is still here.' },
   signed_out: { title: 'Sign in to your ChatGPT account', message: "You haven't signed in to ChatGPT in this app yet, or your sign-in expired." },
   login: { title: "Sign-in didn't finish", message: "Try again. You sign in through your browser, on OpenAI's website." },
   model: {
@@ -88,13 +102,30 @@ export class Failure extends Error {
     super(text);
     this.error = { kind, title, message: text, ...(command && { command }) };
   }
+
+  /** Adds technical lines, which the person can copy to ask for help. */
+  note(...lines: (string | null | undefined)[]): this {
+    const details = [this.error.details, ...lines].filter(Boolean).join('\n');
+    if (details) this.error.details = withoutPersonal(details);
+    return this;
+  }
 }
 
-export function toAppError(e: unknown): AppError {
-  if (e instanceof Failure) return e.error;
-  const code = (e as NodeJS.ErrnoException | null)?.code;
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
-    return new Failure('other', 'Windows denied access to a file. Check the permissions of the project folder.').error;
-  }
-  return new Failure('other', code ? `Try again. Error code: ${code}.` : undefined).error;
+/** Why Windows refused something, in words. Null: it isn't a Windows error. */
+export function reasonOf(e: unknown): string | null {
+  const { code, path: target } = (e ?? {}) as NodeJS.ErrnoException;
+  if (typeof code !== 'string') return null;
+  const where = target ? `: ${target}` : '';
+  if (['EACCES', 'EPERM', 'EROFS'].includes(code)) return `Windows denied access${where || ' to a file'}. Check the permissions of that folder and whether an antivirus is blocking the app.`;
+  if (code === 'EBUSY') return `A file is open in another program${where}. Close that program.`;
+  if (code === 'ENOSPC') return 'The disk is full. Free up some space.';
+  if (code === 'ENOENT') return `A file or folder no longer exists${where}.`;
+  return `Windows returned the error ${code}${where}.`;
+}
+
+export function toAppError(e: unknown, appVersion?: string): AppError {
+  const known = e instanceof Failure;
+  const failure = known ? e : new Failure('other', reasonOf(e) ?? `The app hit an unexpected error: ${e instanceof Error && e.message ? e.message : String(e)}`).note(e instanceof Error ? e.stack?.split('\n').slice(0, 4).join('\n') : null);
+  const { details, ...error } = failure.error;
+  return { ...error, ...(details && { details: `${details}\nWish Prompt ${appVersion ?? '?'}, Windows ${os.release()}` }) };
 }

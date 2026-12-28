@@ -11,7 +11,7 @@ import type { IPty } from 'node-pty';
 import type { DictationState, DictationEvent, SpeechLanguage } from '../shared/types';
 import { cleanEnvironment, DEFAULT_MODEL, type Executable } from './claude';
 import { TASKKILL } from './process';
-import { Failure } from './errors';
+import { Failure, reasonOf } from './errors';
 
 const COLUMNS = 240;
 const LINES = 60;
@@ -56,7 +56,7 @@ export class Dictation {
   start(): Promise<void> {
     if (this.startup) return this.startup;
     const startup = this.open().catch((e: unknown) => {
-      const reason = e instanceof Failure ? e.error.message : "Claude Code didn't open for dictation.";
+      const reason = e instanceof Failure ? e.error.message : `Claude Code didn't open for dictation. ${reasonOf(e) ?? ''}`.trim();
       // If it was turned off while opening, that is not a failure, and another one may already be opening.
       if (this.startup === startup) {
         this.shutDown();
@@ -104,7 +104,7 @@ export class Dictation {
 
   /** Stops listening and returns the final text, which arrives through the hook. */
   async stop(): Promise<string> {
-    if (!this.terminal) throw new Failure('dictation');
+    if (!this.terminal) throw new Failure('dictation', 'The Claude Code used for dictation closed before your words arrived. Click "Speak" to try again.');
     // If it stopped by itself just now, another tap would turn the microphone on again.
     if (RECORDING.test(this.footer())) this.terminal.write(PUSH_KEY.spacing);
     this.recording = false;
@@ -233,7 +233,7 @@ export class Dictation {
     }
     const proven = await this.proveHook();
     ensureCurrent();
-    if (!proven) throw new Failure('dictation', "The hook that delivers the text to the app didn't respond.");
+    if (!proven) throw new Failure('dictation', 'Claude Code opened, but what you say isn\'t reaching the app. Update Claude Code with "claude update" and click "Speak" to try again.');
     this.mutate({ phase: 'ready', reason: null });
   }
 

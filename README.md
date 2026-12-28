@@ -12,6 +12,8 @@ It is a Windows desktop app. You type or dictate what you want in your own words
 
 **[Download for Windows](https://github.com/yuuseixd/Wish-Prompt/releases/latest)**. It works with Claude and ChatGPT, and you choose which one in the app.
 
+**Before you start, [update Claude Code or Codex](#keep-your-ai-up-to-date) to the latest version.** The app depends on them, and an old version may not work.
+
 ## See it in action
 
 <a href="docs/wish-prompt.mp4"><img src="docs/preview.webp" alt="Silent preview: a rough request about missing cake photos is typed, a few questions are answered, and a clear prompt is copied." width="880"></a>
@@ -40,11 +42,37 @@ The interface is in English.
 ## Requirements
 
 - Windows 10 or 11, 64-bit
-- One of these, or both:
+- One of these, or both, **always on the latest version**:
   - [Claude Code](https://code.claude.com/docs/en/setup) for Windows, with a Claude subscription or an Anthropic Console account
-  - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it. Version 0.179.0 or newer (`codex --version`); to update, run the installer again or `npm install -g @openai/codex@latest`
+  - [Codex](https://developers.openai.com/codex/cli) for Windows, with a ChatGPT plan that includes it
 
-The app uses the model you chose in Claude Code or Codex. To change it, use `/model` there. **Claude account** and **ChatGPT account** show the current one.
+### Keep your AI up to date
+
+> [!IMPORTANT]
+> Wish Prompt talks to Claude and ChatGPT through Claude Code and Codex. **An old version of either one is the most common reason for the app not to work.** Update before you install Wish Prompt, and again whenever something stops working.
+
+Open PowerShell and run the commands for the AI you use:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| **See your version** | `claude --version` | `codex --version` |
+| **Oldest version the app accepts** | 2.1.295 | 0.179.0 |
+| **Update** | `claude update` | `codex update` |
+| **Install, or repair if the update fails** | `irm https://claude.ai/install.ps1 \| iex` | `irm https://chatgpt.com/codex/install.ps1 \| iex` |
+
+- Installed Claude Code with WinGet? Update it with `winget upgrade Anthropic.ClaudeCode`.
+- Installed Codex with npm? Update it with `npm install -g @openai/codex@latest`.
+- Installed Claude Code with npm? The app can't use that one. Install it with the command in the table.
+
+After updating, go back to Wish Prompt and click **Check again**. If your version is too old, the app says which one you have, which one it needs and the command to run.
+
+### Any model works
+
+Wish Prompt isn't tied to one model. It uses the one you chose in Claude Code (Opus, Sonnet, Haiku, Fable) or in Codex (any model in its list), as long as your plan includes it. To change it, type `/model` in Claude Code or Codex. The next request already uses the new one. **Claude account** and **ChatGPT account** show the current one.
+
+### If something goes wrong
+
+The message on screen says what happened and what to do. When it has **Technical details**, **Copy details** copies the program, its version and what it answered, without your Windows user name, email or keys. Paste that into an [issue](https://github.com/yuuseixd/Wish-Prompt/issues) to ask for help.
 
 ## Install
 

@@ -111,6 +111,41 @@ async function run() {
   await a.until(() => !document.body.innerText.includes('Choose how to continue'));
   passes('someone signed in with the subscription does not start paying per use without agreeing');
 
+  account('ok');
+  for (const [scenario, title, message, status] of [
+    ['ancient', 'This Claude Code is too old', 'This PC has Claude Code 2.1.200, and the app needs 2.1.295 or newer.', 'Needs an update'],
+    ['mute', "Claude Code can't be used right now", "didn't answer when the app asked for its version", 'Not working'],
+  ]) {
+    simulate({ output: analysis, scenario });
+    await a.close();
+    a = await open();
+    await a.contains(title);
+    await a.contains(message);
+    await a.contains(status);
+    await a.contains('See how');
+    await shots(`program-${scenario}`);
+  }
+  await a.js(() => { document.querySelector('details').open = true; });
+  await a.contains('Exit code 9');
+  await shots('program-details');
+  simulate({ output: analysis });
+  await a.click('Check again');
+  await a.until(() => !document.body.innerText.includes("can't be used right now"));
+  passes('an old or damaged Claude Code: says what happened, the version and what to do, and goes on after fixing it');
+
+  simulate({ output: analysis, scenario: 'dropped' });
+  await a.type('textarea', 'fix the shop');
+  await a.click('Refine');
+  await a.contains('Claude Code stopped before finishing');
+  await a.contains('Claude Code said: internal failure');
+  await a.contains('Connected');
+  await a.js(() => { document.querySelector('details').open = true; });
+  await a.contains('Claude Code 2.1.357');
+  await shots('program-stopped');
+  await a.click('Copy details');
+  await a.until(() => /details copied|Couldn't copy/.test(document.body.innerText));
+  passes('a failure in the middle of a request shows the reason and the details, without signing anyone out');
+
   assert.deepEqual(a.errors, []);
   await a.close();
 }

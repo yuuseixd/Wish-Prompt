@@ -63,7 +63,7 @@ export function InputParts({ t }: { t: AppUI }) {
   const withKey = t.blocker?.kind === 'api_key';
   const other = t.ai === 'claude' ? 'chatgpt' : 'claude';
   return (
-    <Startup title={withoutProgram ? (t.blocker!.kind === 'outdated' ? `${program} needs an update` : `${program} needs to be installed`) : withKey ? t.blocker!.title : `Sign in with your ${AIS[t.ai]} account`}>
+    <Startup title={withoutProgram ? { outdated: `${program} needs an update`, unusable: `${program} isn't working` }[t.blocker!.kind as string] ?? `${program} needs to be installed` : withKey ? t.blocker!.title : `Sign in with your ${AIS[t.ai]} account`}>
       {withKey && <Typography>{t.blocker!.message}</Typography>}
       {!withoutProgram && t.error?.kind !== t.blocker?.kind && <ErrorBox t={t} />}
       {withoutProgram ? <ErrorBox t={t} fixed={t.blocker!} /> : <GitOptions t={t} />}

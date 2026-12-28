@@ -8,7 +8,7 @@ import { generationInstructions, buildPrompt, normalizeExtra } from '../src/main
 import { Drafts } from '../src/main/drafts';
 import { PromptBuilder } from '../src/main/promptBuilder';
 import { status } from '../src/shared/confirmation';
-import { dayDate } from '../src/shared/text';
+import { dayDate, withoutPersonal } from '../src/shared/text';
 import { describeAccount, type Draft } from '../src/shared/types';
 import { analysis, fake, tempFolder } from './support';
 import { EDITED, generation, interpretation, request, answers } from './hero-dj';
@@ -24,9 +24,26 @@ describe('screen texts', () => {
 
   it('errors, account and what is missing', () => {
     expect(new Failure('limit').error).toEqual({ kind: 'limit', title: 'Usage limit reached', message: 'Try again when your limit resets.' });
-    expect(toAppError(Object.assign(new Error(), { code: 'EBUSY' })).message).toBe('Try again. Error code: EBUSY.');
+    expect(toAppError(Object.assign(new Error(), { code: 'EBUSY', path: 'C:\\a.json' })).message).toBe('A file is open in another program: C:\\a.json. Close that program.');
+    expect(toAppError(Object.assign(new Error(), { code: 'ENOSPC' })).message).toContain('disk is full');
+    expect(toAppError(Object.assign(new Error(), { code: 'EXYZ' })).message).toContain('EXYZ');
+    expect(toAppError(new TypeError('x is not a function'), '9.9.9')).toMatchObject({ message: 'The app hit an unexpected error: x is not a function', details: expect.stringContaining('Wish Prompt 9.9.9') });
     expect(`Signed in with ${describeAccount({ billing: 'subscription', plan: 'max', model: null })}.`).toBe('Signed in with the Max plan.');
     expect(status(draft({ answers: { q2: { value: 'free' }, a1: { value: 'yes' } } })).missing).toBe('You still need to write the text for question 2; answer questions 1 and 3; confirm assumptions 2, 3 and 4; decide on suggestions 1 and 2.');
+  });
+
+  it('the README gives the same minimum versions the app requires', () => {
+    const minimum = (file: string) => /MINIMUM_VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(import.meta.dirname, '../src/main', file), 'utf8'))![1];
+    expect(fs.readFileSync(path.join(import.meta.dirname, '../README.md'), 'utf8')).toContain(`| ${minimum('claude.ts')} | ${minimum('codex.ts')} |`);
+  });
+
+  it('the details to send to someone else carry no user name, email or key', () => {
+    const text = 'C:\\Users\\Maria Silva\\bin\\codex.exe C:/Users/maria/x {"p":"C:\\\\Users\\\\maria\\\\y"} maria.s@example.com sk-abc12345678 codex@0.180.0';
+    const clean = withoutPersonal(text);
+    expect(clean).not.toMatch(/maria|silva|abc123/i);
+    expect(clean).toContain('%USERPROFILE%\\bin\\codex.exe');
+    expect(clean).toContain('codex@0.180.0');
+    expect(new Failure('program').note(text).error.details).toBe(clean);
   });
 
   it('a deleted CONTEXT.md is rebuilt from the data, and that is not an edit', () => {

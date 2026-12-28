@@ -1,7 +1,7 @@
 {
   "name": "wish-prompt",
   "productName": "Wish Prompt",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Turns rough ideas into clear, ready-to-use prompts for AI coding agents.",
   "author": "Andre Matias",
   "license": "MIT",

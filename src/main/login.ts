@@ -39,8 +39,8 @@ export function signIn(exe: Executable, billing: Billing, minutes = MINUTES): Pr
       if (failure) reject(failure);
       else resolve();
     };
-    child.once('error', () => finish(new Failure('login', exe.home ? "Windows couldn't start Codex." : "Windows couldn't start Claude Code.", aiOf(exe))));
-    child.once('exit', (code) => finish(reason ?? (code === 0 ? null : new Failure('login', undefined, aiOf(exe)))));
+    child.once('error', () => finish(new Failure('login', `Windows couldn't start ${exe.home ? 'Codex' : 'Claude Code'}. An antivirus may be blocking this file: ${exe.command}`, aiOf(exe))));
+    child.once('exit', (code) => finish(reason ?? (code === 0 ? null : new Failure('login', exe.home ? `Codex closed the sign-in before it finished (exit code ${code}). Try again. You sign in through your browser, on OpenAI's website.` : `Claude Code closed the sign-in before it finished (exit code ${code}). Try again. If the browser doesn't open, run the command below in a terminal and click "Check again".`, aiOf(exe)))));
   });
 }
 

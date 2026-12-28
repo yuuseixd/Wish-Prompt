@@ -13,7 +13,7 @@ import { adoptOldContext, loadContext, share, checkAnalysis, ignoreInGit, alread
 import { dictionary } from './dictionary';
 import { Dictation } from './dictation';
 import { ChatgptDictation } from './chatgptDictation';
-import { Failure, toAppError } from './errors';
+import { Failure, reasonOf, toAppError } from './errors';
 import { copyImages, promptImages, putOnClipboard } from './images';
 import { cancelLogin, endLogin, signIn, signOut } from './login';
 import { convertUserData } from './legacy';
@@ -295,7 +295,7 @@ const handlers: Handlers = {
       return 'connected';
     } catch (e) {
       const kind = e instanceof Failure && e.error.kind;
-      return kind === 'not_installed' ? 'no_program' : kind === 'outdated' ? 'outdated' : 'signed_out';
+      return kind === 'not_installed' ? 'no_program' : kind === 'outdated' || kind === 'unusable' ? kind : 'signed_out';
     }
   },
   async signIn(billing) {
@@ -509,7 +509,7 @@ const handlers: Handlers = {
     } catch (e) {
       if (e instanceof Tampered) throw new Failure('update', 'The downloaded file failed the security check and was deleted. Nothing was installed.');
       if (e instanceof Offline) throw new Failure('update', 'The download stopped. Check your internet connection and try again.');
-      throw new Failure('update', "Couldn't save the file. Check your disk space and try again.");
+      throw new Failure('update', `Couldn't save the file. ${reasonOf(e) ?? 'Check your disk space.'} The current version still works.`);
     } finally {
       downloading = false;
     }
@@ -520,9 +520,9 @@ const handlers: Handlers = {
     if (downloaded && !(APP_FOLDER && available(APP_FOLDER, app.getVersion()))) {
       try {
         await runInstaller(downloaded.file);
-      } catch {
+      } catch (e) {
         downloaded = null;
-        throw new Failure('update', "Windows didn't allow the new version to open. The current version still works.");
+        throw new Failure('update', `Windows didn't allow the new version to open. ${reasonOf(e) ?? ''} The current version still works.`.replace('  ', ' '));
       }
       setTimeout(() => app.quit(), 100);
       return null;
@@ -533,8 +533,8 @@ const handlers: Handlers = {
       const fresh = launch(path.join(readyFolder(APP_FOLDER), EXE), APP_FOLDER, [APPLY, '--', ...args]);
       await once(fresh, 'spawn');
       fresh.unref();
-    } catch {
-      throw new Failure('update', "Windows didn't allow the new version to open. The current version still works.");
+    } catch (e) {
+      throw new Failure('update', `Windows didn't allow the new version to open. ${reasonOf(e) ?? ''} The current version still works.`.replace('  ', ' '));
     }
     // Lets the answer reach the screen before closing.
     setTimeout(() => app.quit(), 300);
@@ -549,7 +549,7 @@ function registerChannels(): void {
       try {
         return { ok: true, data: await handle(...args) };
       } catch (e) {
-        return { ok: false, error: toAppError(e) };
+        return { ok: false, error: toAppError(e, app.getVersion()) };
       }
     });
   }

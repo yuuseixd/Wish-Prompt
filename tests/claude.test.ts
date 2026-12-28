@@ -58,8 +58,25 @@ describe('locate', () => {
   });
 });
 
+describe('damaged installation', () => {
+  it('a file that is not a program becomes a clear message, not a Windows code', async () => {
+    const folder = tempFolder();
+    const command = path.join(folder, 'claude.exe');
+    fs.writeFileSync(command, 'not a program');
+    expect(await errorFrom(() => verifyLogin({ command, before: [] }))).toMatchObject({ kind: 'unusable', message: expect.stringContaining(command), details: expect.stringContaining('Windows error') });
+  });
+
+  it('an old one installed with WinGet gets the WinGet command', async () => {
+    const winget = path.join(tempFolder(), 'WinGet');
+    fs.symlinkSync(path.dirname(process.execPath), winget, 'junction');
+    const command = path.join(winget, path.basename(process.execPath));
+    vi.stubEnv('FAKE_SCENARIO', 'ancient');
+    expect(await errorFrom(() => verifyLogin({ command, before: fake.before }))).toMatchObject({ kind: 'outdated', command: 'winget upgrade Anthropic.ClaudeCode' });
+  });
+});
+
 describe('login', () => {
-  it.each([['key', 'api_key'], ['signedOut', 'signed_out'], ['unreadable', 'other']])('%s becomes the error %s', async (scenario, kind) => {
+  it.each([['key', 'api_key'], ['signedOut', 'signed_out'], ['unreadable', 'unusable'], ['ancient', 'outdated'], ['mute', 'unusable']])('%s becomes the error %s', async (scenario, kind) => {
     vi.stubEnv('FAKE_SCENARIO', scenario);
     expect((await errorFrom(() => verifyLogin(fake))).kind).toBe(kind);
   });

@@ -7,6 +7,7 @@ import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { joinSpeech, NO_PROJECT, type AppError } from '../shared/types';
+import { withoutPersonal } from '../shared/text';
 import { fonts } from './themes';
 import { ENVIRONMENT_ERRORS, type AppUI } from './useApp';
 import { Heading } from './visual';
@@ -150,6 +151,15 @@ export function ErrorBox({ t, fixed }: { t: AppUI; fixed?: AppError }) {
               Copy command
             </Button>
           )}
+        </Box>
+      )}
+      {error.details && (
+        <Box component="details" sx={{ mt: 1.5 }}>
+          <Box component="summary" sx={{ minHeight: 32, py: 0.5, cursor: 'pointer', color: 'text.secondary' }}>Technical details</Box>
+          <Box component="pre" sx={{ my: 1, p: 1.25, maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap', fontFamily: fonts.code, fontSize: 12.5, bgcolor: 'background.default', borderRadius: 1 }}>{error.details}</Box>
+          <Button size="small" onClick={async () => { if (await t.copyText(withoutPersonal([error.title, error.message, error.details].join('\n')))) t.setNotice('Error details copied.'); }}>
+            Copy details
+          </Button>
         </Box>
       )}
     </Alert>

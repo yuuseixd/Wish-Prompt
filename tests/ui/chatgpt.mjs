@@ -92,7 +92,7 @@ async function dictation(a, shots) {
     // The service refuses on opening: the screen says why and lets go of the microphone.
     fs.writeFileSync(path.join(simulator, 'chatgpt-dictation.json'), JSON.stringify({ error: 'You have reached your limit' }));
     await a.click('Speak');
-    await a.contains('Codex replied: You have reached your limit');
+    await a.contains('Usage limit reached');
     await a.until(() => window.testStream.getTracks().every((t) => t.readyState === 'ended'));
     await shots('gpt-voice-refused');
   }

@@ -28,7 +28,7 @@ const Label = ({ children, id }: { children: ReactNode; id: string }) => (
   <Box component="span" id={id} sx={{ display: 'block', fontSize: 13, color: 'text.secondary', px: 1.25, pt: 1.25, pb: 0.5 }}>{children}</Box>
 );
 
-const STATUSES: Record<AccountStatus, string> = { connected: 'Connected', signed_out: 'Not connected', no_program: 'Not installed', outdated: 'Needs an update' };
+const STATUSES: Record<AccountStatus, string> = { connected: 'Connected', signed_out: 'Not connected', no_program: 'Not installed', outdated: 'Needs an update', unusable: 'Not working' };
 
 /** The two AIs, each with its account status and the button that opens the account. */
 function AiWithAccount({ t }: { t: AppUI }) {
@@ -42,7 +42,7 @@ function AiWithAccount({ t }: { t: AppUI }) {
   }, [other, t.dialogState]);
   const status = (ai: Ai): AccountStatus | null => {
     if (ai !== t.ai) return fromOther?.ai === ai ? fromOther.status : null;
-    if (t.blocker) return t.blocker.kind === 'not_installed' ? 'no_program' : t.blocker.kind === 'outdated' ? 'outdated' : 'signed_out';
+    if (t.blocker) return t.blocker.kind === 'not_installed' ? 'no_program' : t.blocker.kind === 'outdated' || t.blocker.kind === 'unusable' ? t.blocker.kind : 'signed_out';
     return t.account ? 'connected' : null;
   };
   const openAccount = async (ai: Ai) => {
@@ -58,7 +58,7 @@ function AiWithAccount({ t }: { t: AppUI }) {
         {(Object.keys(AIS) as Ai[]).map((ai, i) => {
           const state = status(ai);
           const hasAccount = state === 'connected' || !state;
-          const program = state === 'no_program' || state === 'outdated';
+          const program = state === 'no_program' || state === 'outdated' || state === 'unusable';
           return (
             <Box key={ai} sx={{ display: 'flex', alignItems: 'center', pr: 0.5, ...(i > 0 && { borderTop: 1, borderColor: 'divider' }) }}>
               <OptionCard sx={{ flex: 1, minWidth: 0, gap: 1.25, minHeight: 52 }}>

@@ -1,4 +1,4 @@
-import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import { Failure } from './errors';
 
@@ -40,7 +40,12 @@ export function run<HookEvent>(o: ProcessInfo<HookEvent>): Promise<unknown> {
   return new Promise((resolve, reject) => {
     if (o.signal.aborted) return reject(new Failure('canceled'));
 
-    const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, shell: false, windowsHide: true });
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, shell: false, windowsHide: true });
+    } catch {
+      return reject(o.notOpened(false));
+    }
     currentChild = child;
 
     let reason: Failure | null = null;

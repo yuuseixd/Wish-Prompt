@@ -25,8 +25,8 @@ export type DialogState =
   | { kind: 'rename'; project: RecentProject }
   | { kind: 'replace' };
 
-/** Claude Code or Codex needs to be installed or updated. */
-export const PROGRAM_NEEDED = ['not_installed', 'outdated'];
+/** Claude Code or Codex needs to be installed, updated or fixed. */
+export const PROGRAM_NEEDED = ['not_installed', 'outdated', 'unusable'];
 export const ENVIRONMENT_ERRORS = [...PROGRAM_NEEDED, 'signed_out', 'api_key'];
 
 export function useApp() {

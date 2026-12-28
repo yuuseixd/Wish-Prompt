@@ -43,11 +43,11 @@ export const generation: Generation = {
   terms_used: [{ term: 'Root cause', reason: 'The defect is intermittent' }], suggested_effort: 'medium', images: [],
 };
 
-export function runWith(scenario: string, extra: { output?: unknown; minutes?: number; signal?: AbortSignal; folder?: string; input?: string; acceptsUsage?: boolean } = {}) {
+export function runWith(scenario: string, extra: { output?: unknown; minutes?: number; signal?: AbortSignal; folder?: string; input?: string; acceptsUsage?: boolean; model?: string } = {}) {
   vi.stubEnv('FAKE_SCENARIO', scenario);
   vi.stubEnv('FAKE_OUTPUT', JSON.stringify(extra.output ?? generation));
   return runClaude({
-    exe: { ...fake, acceptsUsage: extra.acceptsUsage }, folder: extra.folder ?? tempFolder(), instructions: 'instructions with café', input: extra.input ?? 'request', schema: generationSchema,
+    exe: { ...fake, acceptsUsage: extra.acceptsUsage, model: extra.model }, folder: extra.folder ?? tempFolder(), instructions: 'instructions with café', input: extra.input ?? 'request', schema: generationSchema,
     effort: 'medium', allowedTools: 'Read', minutes: extra.minutes ?? 1, signal: extra.signal ?? new AbortController().signal,
   });
 }
